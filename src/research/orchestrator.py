@@ -200,6 +200,7 @@ class ResearchOrchestrator:
             job_model = domain_config.default_model
 
         enable_search = routing.enable_google_search if routing else True
+        job_brain_tier = getattr(job, "brain_tier", "auto") or "auto"
         if hasattr(self._llm, "with_preferred_model"):
             try:
                 return self._llm.with_preferred_model(
@@ -212,6 +213,7 @@ class ResearchOrchestrator:
                     available_models=domain_config.available_models,
                     enable_google_search=enable_search,
                     model_routing=routing,
+                    tier_override=job_brain_tier,
                 )
             except TypeError:
                 return self._llm.with_preferred_model(job_model)
@@ -295,6 +297,9 @@ class ResearchOrchestrator:
             domain_config=domain_config,
             warnings=warnings,
         )
+        actual_model = getattr(synth_llm, "last_model_used", "") or getattr(llm, "last_model_used", "")
+        if actual_model:
+            report = report.model_copy(update={"model_used": actual_model})
         self._check_alive(job.id)
         completion_note = (
             f"Mit Teilergebnis abgeschlossen ({len(findings)}/{len(plan.subtopics)} Teilgebiete)."

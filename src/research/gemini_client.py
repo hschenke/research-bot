@@ -5,8 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any, Protocol, TypeVar
+from typing import Any, TypeVar
 
 from google import genai
 from pydantic import BaseModel
@@ -27,6 +26,12 @@ from src.config.settings import AppSettings
 from src.domain.domain_config import ModelRoutingConfig
 from src.domain.exceptions import JobCancelledError, LLMProviderError
 from src.domain.models import SourceCitation
+from src.research.brain_client import is_ai_brain_configured
+from src.research.brain_gateway import (
+    BrainResearchGateway,
+    GroundedGeneration,
+    ResearchLLMGateway,
+)
 from src.research.deep_agent_runner import poll_deep_research_agent
 from src.research.llm_helpers import (
     SharedQuotaState,
@@ -55,49 +60,43 @@ WebSearchFn = Callable[[str, str], list[SourceCitation]]
 _UNSET: Any = object()
 
 __all__ = [
+    "BrainResearchGateway",
     "GeminiInteractionsGateway",
     "GroundedGeneration",
     "ResearchLLMGateway",
+    "create_research_gateway",
     "extract_citations_from_interaction",
     "fetch_available_gemini_models",
+    "is_ai_brain_configured",
 ]
 
 
-@dataclass(frozen=True)
-class GroundedGeneration:
-    """Antwort eines KI-Aufrufs inklusive extrahierter Web-Quellen."""
-
-    text: str
-    citations: list[SourceCitation]
-    model_used: str
-
-
-class ResearchLLMGateway(Protocol):
-    """Abstrakte KI-Schnittstelle für Planung, Web-Grounding und Synthese."""
-
-    def generate_structured(
-        self,
-        prompt: str,
-        system_instruction: str,
-        schema_cls: type[ModelT],
-        prefer_deep: bool = False,
-    ) -> ModelT: ...
-
-    def generate_grounded(
-        self,
-        prompt: str,
-        system_instruction: str,
-        use_url_context: bool = True,
-        prefer_deep: bool = False,
-    ) -> GroundedGeneration: ...
-
-    def run_deep_research_agent(
-        self,
-        prompt: str,
-        agent_name: str,
-        on_poll_tick: Callable[[], None] | None = None,
-        fallback_system_instruction: str = "",
-    ) -> GroundedGeneration: ...
+def create_research_gateway(
+    settings: AppSettings,
+    *,
+    tier_override: str | None = None,
+    brain: Any | None = None,
+    **kwargs: Any,
+) -> ResearchLLMGateway:
+    """Wählt automatisch `BrainResearchGateway` (wenn `ai_brain.is_configured()`) oder `GeminiInteractionsGateway`."""
+    if brain is not None or is_ai_brain_configured():
+        try:
+            return BrainResearchGateway(
+                settings=settings,
+                brain=brain,
+                tier_override=tier_override,
+                **kwargs,
+            )
+        except Exception as exc:
+            if not settings.has_gemini_configured:
+                raise LLMProviderError(
+                    f"AI-Brain Verbindung fehlgeschlagen und kein GEMINI_API_KEY konfiguriert: {exc}"
+                ) from exc
+            logger.warning(
+                "AI-Brain Verbindung fehlgeschlagen (%s) – Fallback auf GeminiInteractionsGateway.",
+                exc,
+            )
+    return GeminiInteractionsGateway(settings=settings, **kwargs)
 
 
 class GeminiInteractionsGateway:
@@ -167,8 +166,10 @@ class GeminiInteractionsGateway:
         available_models: list[str] | tuple[str, ...] | None = None,
         enable_google_search: bool | None = None,
         model_routing: ModelRoutingConfig | None = None,
+        tier_override: str | None = None,
     ) -> GeminiInteractionsGateway:
         """Erzeugt eine Gateway-Sicht mit gemeinsamem Client, Quota-Gedächtnis und Live-Action-Hook."""
+        _ = tier_override
         return GeminiInteractionsGateway(
             self._settings,
             preferred_model=model,

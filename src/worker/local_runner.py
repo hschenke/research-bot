@@ -8,7 +8,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from src.config.settings import AppSettings
 from src.notifications.notifier import EmailNotifier
-from src.research.gemini_client import GeminiInteractionsGateway
+from src.research.gemini_client import create_research_gateway
 from src.research.orchestrator import ResearchOrchestrator
 from src.research.web_fetcher import SafeWebFetcher
 from src.storage.factory import create_repository
@@ -73,13 +73,16 @@ class LocalBackgroundRunner:
         repo = create_repository(self._settings, initialize=False)
         domain_cfg = repo.get_domain_config()
         routing = domain_cfg.model_routing if domain_cfg else None
-        fetcher = SafeWebFetcher(
-            settings=self._settings,
-            enable_jina_reader=routing.enable_jina_reader if routing else True,
-            enable_browserbase=routing.enable_browserbase if routing else False,
-        )
+        gateway = None
+        fetcher = None
         try:
-            gateway = GeminiInteractionsGateway(self._settings)
+            gateway = create_research_gateway(self._settings)
+            fetcher = SafeWebFetcher(
+                settings=self._settings,
+                enable_jina_reader=routing.enable_jina_reader if routing else True,
+                enable_browserbase=routing.enable_browserbase if routing else False,
+                brain=getattr(gateway, "brain", None),
+            )
             notifier = EmailNotifier(self._settings)
             orchestrator = ResearchOrchestrator(
                 settings=self._settings,
@@ -95,7 +98,10 @@ class LocalBackgroundRunner:
                 logger.exception("Lokaler Worker konnte Job '%s' nicht starten", job_id)
                 repo.mark_job_failed(job_id, str(exc))
         finally:
-            fetcher.close()
+            if fetcher is not None:
+                fetcher.close()
+            if gateway is not None and hasattr(gateway, "close"):
+                gateway.close()
             repo.close()
             with self._lock:
                 self._submitted_jobs.discard(job_id)

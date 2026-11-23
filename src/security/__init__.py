@@ -13,6 +13,7 @@ from src.security.sanitization import (
     sanitize_display_url,
     sanitize_markdown_links,
     strip_control_characters,
+    validate_brain_tier,
     validate_email_address,
     validate_research_request,
 )
@@ -28,6 +29,7 @@ __all__ = [
     "sanitize_display_url",
     "sanitize_markdown_links",
     "strip_control_characters",
+    "validate_brain_tier",
     "validate_email_address",
     "validate_research_request",
     "validate_safe_external_url",

@@ -173,6 +173,13 @@ def _compute_job_duration_label(job: ResearchJob) -> str:
     return "-"
 
 
+def _format_tier_suffix(job: ResearchJob) -> str:
+    raw_tier = str(getattr(job, "brain_tier", "auto") or "auto").strip().lower()
+    if raw_tier in {"fast", "standard", "deep"}:
+        return f" · 🧠 `{raw_tier.title()}`"
+    return ""
+
+
 def _render_recent_job_card(
     job: ResearchJob,
     settings: AppSettings,
@@ -195,13 +202,14 @@ def _render_recent_job_card(
     date_str = format_datetime_german(job.created_at)
     is_completed = job.status == JobStatus.COMPLETED
     duration_str = _compute_job_duration_label(job)
+    tier_suffix = _format_tier_suffix(job)
 
     with st.container(border=True):
         col_main, col_actions = st.columns([3.7, 1.3], vertical_alignment="center")
         with col_main:
             st.markdown(f"**{job.topic}**")
             st.caption(
-                f"{badge} · ⏱️ {duration_str} · {profile.label} · {fmt_preset.label} · 🤖 `{job_model}` · {date_str}"
+                f"{badge} · ⏱️ {duration_str} · {profile.label} · {fmt_preset.label}{tier_suffix} · 🤖 `{job_model}` · {date_str}"
             )
         with col_actions:
             _render_finished_job_actions(
@@ -274,12 +282,13 @@ def _render_active_job_card(
         job.topic, job.focus_instructions, getattr(job, "report_format", "compact")
     )
     date_str = format_datetime_german(job.created_at)
+    tier_suffix = _format_tier_suffix(job)
 
     with st.container(border=True):
         top_left, top_right = st.columns([3.5, 1.5], vertical_alignment="center")
         with top_left:
             st.markdown(f"**{job.topic}**")
-            st.caption(f"{badge} · {profile.label} · {fmt_preset.label} · 🤖 `{job_model}` · {date_str}")
+            st.caption(f"{badge} · {profile.label} · {fmt_preset.label}{tier_suffix} · 🤖 `{job_model}` · {date_str}")
         with top_right:
             if role == AuthRole.ADMIN:
                 _render_active_admin_actions(job, settings, repository, dispatcher)

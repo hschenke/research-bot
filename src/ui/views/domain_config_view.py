@@ -12,6 +12,7 @@ from src.domain.domain_config import (
 )
 from src.domain.enums import AuthRole
 from src.storage.base_repository import ResearchRepository
+from src.ui.views.ai_brain_options_editor import render_ai_brain_options_tab
 from src.ui.views.domain_profiles_editor import (
     render_app_and_limits_tab,
     render_depth_profiles_tab,
@@ -31,7 +32,7 @@ def render_domain_config_view(
     domain_config: DomainConfig,
     settings: AppSettings | None = None,
 ) -> None:
-    """Zeigt Rules, Formate, Prompts, Depth-Profile, Limits sowie Stale-Job-Recovery an."""
+    """Zeigt AI-Brain Optionen, Rules, Formate, Prompts, Depth-Profile, Limits sowie Stale-Job-Recovery an."""
     is_admin = role == AuthRole.ADMIN
     active_settings = settings or load_app_settings()
     flash = st.session_state.pop("_rules_flash_msg", None)
@@ -60,8 +61,9 @@ def render_domain_config_view(
     if not is_admin:
         st.caption("🔒 Read-Only: Bitte in der Sidebar als Admin einloggen, um Änderungen zu speichern.")
 
-    sub_style, sub_prompts, sub_depths, sub_app, sub_yaml = st.tabs(
+    sub_brain, sub_style, sub_prompts, sub_depths, sub_app, sub_yaml = st.tabs(
         [
+            "🧠 AI-Brain Optionen",
             "✂️ Style & Formats",
             "🤖 Prompts",
             "📊 Depth Profiles",
@@ -70,6 +72,8 @@ def render_domain_config_view(
         ]
     )
 
+    with sub_brain:
+        render_ai_brain_options_tab(role=role)
     with sub_style:
         _render_style_and_formats_tab(domain_config, repository, is_admin)
     with sub_prompts:

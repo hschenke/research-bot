@@ -9,13 +9,21 @@ from src.config.settings import AppSettings
 from src.domain.domain_config import DomainConfig
 from src.domain.enums import AuthRole, ResearchDepth
 from src.domain.exceptions import DispatchError, InputValidationError, ResearchBotError
-from src.research.gemini_client import fetch_available_gemini_models
+from src.research.gemini_client import fetch_available_gemini_models, is_ai_brain_configured
 from src.security.sanitization import validate_research_request
 from src.storage.base_repository import ResearchRepository
 from src.ui.views.model_routing_dialog import render_model_routing_dialog
 from src.worker.dispatcher import JobDispatcher
 
 __all__ = ["fetch_available_gemini_models", "render_new_research_view"]
+
+_BRAIN_TIER_OPTIONS: tuple[str, ...] = ("auto", "fast", "standard", "deep")
+_BRAIN_TIER_LABELS: dict[str, str] = {
+    "auto": "Auto (App-Option)",
+    "fast": "Fast",
+    "standard": "Standard",
+    "deep": "Deep",
+}
 
 
 def render_new_research_view(
@@ -24,7 +32,7 @@ def render_new_research_view(
     role: AuthRole,
     domain_config: DomainConfig | None = None,
 ) -> None:
-    """Rendert das Eingabeformular mit Format-, Modell- und Tiefenauswahl aus `DomainConfig`."""
+    """Rendert das Eingabeformular mit Format-, Depth-, AI-Brain-Tier- und Sprachauswahl."""
     cfg = domain_config or repository.get_domain_config() or load_default_domain_config()
 
     if st.session_state.get("_new_job_started", False):
@@ -45,8 +53,9 @@ def render_new_research_view(
         st.info("🔒 **Read-Only** – Bitte in der Sidebar als Admin einloggen.")
         return
 
-    if not settings.has_gemini_configured:
-        st.warning("⚠️ `GEMINI_API_KEY` fehlt in `.env` oder `st.secrets`.")
+    llm_ready = is_ai_brain_configured() or settings.has_gemini_configured
+    if not llm_ready:
+        st.warning("⚠️ Weder `AI_BRAIN_KEY` noch `GEMINI_API_KEY` in `.env` oder `st.secrets` konfiguriert.")
 
     depth_options = list(ResearchDepth)
     default_depth_idx = depth_options.index(cfg.default_depth)
@@ -70,7 +79,7 @@ def render_new_research_view(
             max_chars=2000,
         )
 
-        col_fmt, col_depth, col_lang = st.columns([1.3, 1.3, 0.8])
+        col_fmt, col_depth, col_tier, col_lang = st.columns([1.2, 1.15, 1.25, 0.8])
         with col_fmt:
             selected_format = st.selectbox(
                 "📐 Format",
@@ -85,6 +94,14 @@ def render_new_research_view(
                 index=default_depth_idx,
                 format_func=lambda d: cfg.get_depth_profile(d).label,
             )
+        with col_tier:
+            selected_brain_tier = st.selectbox(
+                "🧠 AI-Brain Tier",
+                options=list(_BRAIN_TIER_OPTIONS),
+                index=0,
+                format_func=lambda t: _BRAIN_TIER_LABELS[t],
+                key="new_research_brain_tier",
+            )
         with col_lang:
             selected_lang = st.selectbox(
                 "🌐 Sprache",
@@ -97,7 +114,7 @@ def render_new_research_view(
             "🚀 Recherche starten",
             type="primary",
             width="stretch",
-            disabled=not settings.has_gemini_configured,
+            disabled=not llm_ready,
         )
 
     if not submitted:
@@ -113,6 +130,7 @@ def render_new_research_view(
         language=selected_lang,
         notify_email=settings.email_to,
         model=routing.research_primary_model or cfg.default_model,
+        brain_tier=str(selected_brain_tier),
     )
 
 
@@ -126,6 +144,7 @@ def _handle_job_submission(
     language: str,
     notify_email: str,
     model: str,
+    brain_tier: str = "auto",
 ) -> None:
     try:
         validated = validate_research_request(
@@ -136,6 +155,7 @@ def _handle_job_submission(
             notify_email=notify_email,
             model=model,
             report_format=report_format,
+            brain_tier=brain_tier,
         )
         job = repository.create_job(validated)
         dispatcher = JobDispatcher(settings)

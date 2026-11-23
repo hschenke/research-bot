@@ -7,7 +7,14 @@ from typing import Any
 
 import requests
 
+from src.config.constants import MAX_EXTRACTED_CHARS_PER_PAGE
 from src.config.settings import AppSettings
+from src.domain.exceptions import SSRFBlockedError
+from src.research.brain_client import (
+    borrow_ai_brain,
+    is_ai_brain_configured,
+    is_brain_ssrf_error,
+)
 from src.security.sanitization import sanitize_display_url
 
 logger = logging.getLogger(__name__)
@@ -16,6 +23,41 @@ _JINA_READER_PREFIX = "https://r.jina.ai/"
 _BROWSERBASE_API_URL = "https://api.browserbase.com/v1/sessions"
 _BROWSERBASE_FETCH_URL = "https://api.browserbase.com/v1/fetch"
 _USER_AGENT = "ResearchBot/0.8 (BrowserTools; +https://github.com/hschenke/research-bot)"
+
+
+def fetch_via_ai_brain(
+    url: str,
+    *,
+    brain: Any | None = None,
+    max_chars: int = MAX_EXTRACTED_CHARS_PER_PAGE,
+) -> tuple[str, str, str]:
+    """Extrahiert Seiteninhalt über `brain.fetch_page(url)` mit striktem SSRF-Durchgriff.
+
+    Returns:
+        (title, text_content, extractor_used) oder `("", "", "")` bei Fehler.
+    """
+    safe_url = sanitize_display_url(url)
+    if safe_url == "#" or not safe_url.startswith("http"):
+        return "", "", ""
+    if brain is None and not is_ai_brain_configured():
+        return "", "", ""
+
+    try:
+        with borrow_ai_brain(brain) as active_brain:
+            page = active_brain.fetch_page(safe_url)
+        text = str(getattr(page, "text_content", "") or "").strip()[:max_chars]
+        if not text:
+            return "", "", ""
+        title = str(getattr(page, "title", "") or "").strip()[:300]
+        engine = str(getattr(page, "extractor_used", "") or "ai_brain").strip()
+        return title, text, engine
+    except SSRFBlockedError:
+        raise
+    except Exception as exc:
+        if is_brain_ssrf_error(exc):
+            raise SSRFBlockedError(f"AI-Brain SSRF-Blockade für '{safe_url}': {exc}") from exc
+        logger.warning("AI-Brain fetch_page für '%s' fehlgeschlagen (%s) – lokaler Fallback.", safe_url, exc)
+        return "", "", ""
 
 
 def fetch_via_jina_reader(
@@ -157,13 +199,21 @@ def fetch_fallback_web_content(
     enable_browserbase: bool = False,
     enable_jina_reader: bool = True,
     max_chars: int = 4000,
+    *,
+    brain: Any | None = None,
+    use_ai_brain: bool = True,
 ) -> tuple[str, str]:
-    """Versucht alternativen Web-Abruf über Browserbase oder Jina Reader bei Scraper-Blockaden.
+    """Versucht alternativen Web-Abruf über AI-Brain, Browserbase oder Jina Reader bei Scraper-Blockaden.
 
     Returns:
         (content_text, engine_name)
     """
-    if enable_browserbase and settings is not None and settings.has_browserbase_configured():
+    if use_ai_brain and (brain is not None or is_ai_brain_configured()):
+        _title, brain_text, engine = fetch_via_ai_brain(url, brain=brain, max_chars=max_chars)
+        if brain_text:
+            return brain_text, f"AI-Brain ({engine})"
+
+    if enable_browserbase and settings is not None and settings.has_browserbase_configured:
         bb = BrowserbaseIntegration(settings)
         bb_text = bb.fetch_page_content(url, max_chars=max_chars)
         if bb_text:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "research-bot"
-version = "0.13.0"
+version = "0.14.0"
 description = "Autonomer, hintergrundfähiger Web-Research-Bot mit Streamlit-UI, Turso-Persistenz, GitHub-Actions-Worker (>1h) und E-Mail-Benachrichtigung."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,6 +18,7 @@ dependencies = [
     "python-dotenv>=1.0.1",
     "streamlit>=1.40.0",
     "defusedxml>=0.7.1",
+    "bot-dashboard @ git+https://github.com/hschenke/bot-dashboard.git@main",
 ]
 
 [project.optional-dependencies]

@@ -57,6 +57,7 @@ class SqlResearchRepository(ResearchRepository):
         migrations = (
             "ALTER TABLE research_jobs ADD COLUMN model TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite'",
             "ALTER TABLE research_jobs ADD COLUMN report_format TEXT NOT NULL DEFAULT 'compact'",
+            "ALTER TABLE research_jobs ADD COLUMN brain_tier TEXT NOT NULL DEFAULT 'auto'",
         )
         for alter_sql in migrations:
             try:
@@ -79,8 +80,9 @@ class SqlResearchRepository(ResearchRepository):
             """
             INSERT INTO research_jobs (
                 id, topic, focus_instructions, depth, report_format, language, notify_email,
-                model, status, phase, progress_percent, status_message, progress_log_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                model, brain_tier, status, phase, progress_percent, status_message,
+                progress_log_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 job_id,
@@ -91,6 +93,7 @@ class SqlResearchRepository(ResearchRepository):
                 request.language,
                 request.notify_email,
                 request.model,
+                request.brain_tier,
                 JobStatus.QUEUED.value,
                 JobPhase.QUEUED.value,
                 0,

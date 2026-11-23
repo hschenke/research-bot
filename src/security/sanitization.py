@@ -64,12 +64,23 @@ def validate_model_identifier(raw_model: str, fallback: str = "gemini-3.5-flash-
     return clean_model
 
 
+_ALLOWED_BRAIN_TIERS: frozenset[str] = frozenset({"auto", "fast", "standard", "deep"})
+
+
 def validate_format_key(raw_format: str, fallback: str = "compact") -> str:
     """Validiert den Schlüssel eines Berichtsformats per Whitelist."""
     clean_fmt = strip_control_characters(raw_format).strip().lower() or fallback
     if not _FORMAT_KEY_PATTERN.match(clean_fmt):
         raise InputValidationError("Ungültiger Berichtsformat-Schlüssel.")
     return clean_fmt
+
+
+def validate_brain_tier(raw_tier: str | None, fallback: str = "auto") -> str:
+    """Validiert ein optionales job-spezifisches AI-Brain-Tier strikt per Positivliste."""
+    clean_tier = strip_control_characters(str(raw_tier or "")).strip().lower() or fallback
+    if clean_tier not in _ALLOWED_BRAIN_TIERS:
+        raise InputValidationError("Ungültiges AI-Brain Tier (erlaubt: auto, fast, standard, deep).")
+    return clean_tier
 
 
 def validate_research_request(
@@ -80,6 +91,7 @@ def validate_research_request(
     notify_email: str = "",
     model: str = "gemini-3.5-flash-lite",
     report_format: str = "compact",
+    brain_tier: str = "auto",
 ) -> ResearchRequest:
     """Validiert und bereinigt alle Eingabefelder für einen neuen Recherche-Auftrag."""
     clean_topic = strip_control_characters(topic).strip()
@@ -105,6 +117,7 @@ def validate_research_request(
     clean_email = validate_email_address(notify_email)
     clean_model = validate_model_identifier(model)
     clean_format = validate_format_key(report_format)
+    clean_tier = validate_brain_tier(brain_tier)
 
     return ResearchRequest(
         topic=clean_topic,
@@ -114,6 +127,7 @@ def validate_research_request(
         language=clean_lang,
         notify_email=clean_email,
         model=clean_model,
+        brain_tier=clean_tier,
     )
 
 

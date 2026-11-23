@@ -41,6 +41,7 @@ class ResearchRequest(BaseModel):
     language: str = Field(default="de", pattern=r"^(de|en)$")
     notify_email: str = Field(default="", max_length=254)
     model: str = Field(default="gemini-3.5-flash-lite", min_length=1, max_length=100)
+    brain_tier: str = Field(default="auto", pattern=r"^(auto|fast|standard|deep)$")
 
 
 class SourceCitation(BaseModel):
@@ -110,6 +111,7 @@ class ResearchJob(BaseModel):
     language: str = "de"
     notify_email: str = ""
     model: str = Field(default="gemini-3.5-flash-lite")
+    brain_tier: str = Field(default="auto")
     status: JobStatus = JobStatus.QUEUED
     phase: JobPhase = JobPhase.QUEUED
     progress_percent: int = Field(default=0, ge=0, le=100)
@@ -129,6 +131,8 @@ class ResearchJob(BaseModel):
             return "gemini-3.5-flash-lite"
         if name == "report_format":
             return "compact"
+        if name == "brain_tier":
+            return "auto"
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
 

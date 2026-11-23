@@ -9,7 +9,7 @@ import sys
 
 from src.config.settings import load_app_settings
 from src.notifications.notifier import EmailNotifier
-from src.research.gemini_client import GeminiInteractionsGateway
+from src.research.gemini_client import create_research_gateway, is_ai_brain_configured
 from src.research.orchestrator import ResearchOrchestrator
 from src.research.web_fetcher import SafeWebFetcher
 from src.storage.factory import create_repository
@@ -50,22 +50,25 @@ def run_worker_cli(argv: list[str] | None = None) -> int:
     logger = logging.getLogger("src.worker.cli_worker")
 
     settings = load_app_settings()
-    if not settings.has_gemini_configured:
-        logger.error("Abbruch: GEMINI_API_KEY ist nicht gesetzt.")
+    if not (is_ai_brain_configured() or settings.has_gemini_configured):
+        logger.error("Abbruch: Weder AI_BRAIN_KEY noch GEMINI_API_KEY ist gesetzt.")
         return 1
 
     repo = create_repository(settings, initialize=True)
     domain_cfg = repo.get_domain_config()
     routing = domain_cfg.model_routing if domain_cfg else None
-    fetcher = SafeWebFetcher(
-        settings=settings,
-        enable_jina_reader=routing.enable_jina_reader if routing else True,
-        enable_browserbase=routing.enable_browserbase if routing else False,
-    )
     worker_id = f"gh-run-{os.getenv('GITHUB_RUN_ID', 'cli')}"
+    gateway = None
+    fetcher = None
 
     try:
-        gateway = GeminiInteractionsGateway(settings)
+        gateway = create_research_gateway(settings)
+        fetcher = SafeWebFetcher(
+            settings=settings,
+            enable_jina_reader=routing.enable_jina_reader if routing else True,
+            enable_browserbase=routing.enable_browserbase if routing else False,
+            brain=getattr(gateway, "brain", None),
+        )
         notifier = EmailNotifier(settings)
         orchestrator = ResearchOrchestrator(
             settings=settings,
@@ -93,7 +96,10 @@ def run_worker_cli(argv: list[str] | None = None) -> int:
             orchestrator.execute_job(job_id=current_id, worker_id=worker_id)
         return 0
     finally:
-        fetcher.close()
+        if fetcher is not None:
+            fetcher.close()
+        if gateway is not None and hasattr(gateway, "close"):
+            gateway.close()
         repo.close()
 
 

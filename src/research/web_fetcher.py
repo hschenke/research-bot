@@ -6,6 +6,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -21,7 +22,8 @@ from src.config.constants import (
 )
 from src.config.settings import AppSettings
 from src.domain.exceptions import SSRFBlockedError, WebFetchError
-from src.research.browser_tools import fetch_fallback_web_content
+from src.research.brain_client import is_ai_brain_configured
+from src.research.browser_tools import fetch_fallback_web_content, fetch_via_ai_brain
 from src.security.ssrf_guard import DnsResolver, validate_safe_external_url
 
 logger = logging.getLogger(__name__)
@@ -67,6 +69,7 @@ class SafeWebFetcher:
         settings: AppSettings | None = None,
         enable_jina_reader: bool = True,
         enable_browserbase: bool = False,
+        brain: Any | None = None,
     ) -> None:
         self._dns_resolver = dns_resolver
         self._timeout = (connect_timeout, read_timeout)
@@ -74,6 +77,7 @@ class SafeWebFetcher:
         self._settings = settings
         self._enable_jina_reader = enable_jina_reader
         self._enable_browserbase = enable_browserbase
+        self._brain = brain
         self._session = requests.Session()
         self._session.headers.update(
             {
@@ -122,8 +126,22 @@ class SafeWebFetcher:
         raise WebFetchError(f"Zu viele Weiterleitungen (> {MAX_HTTP_REDIRECTS}) für '{current_url}'.")
 
     def fetch_page(self, url: str) -> FetchedWebPage:
-        """Lädt eine einzelne URL inkl. Redirect-Prüfung und Cloud-Browser/Jina-Fallback."""
+        """Lädt eine einzelne URL SSRF-geprüft (primär AI-Brain, Fallback Direkt-HTTP/Browser/Jina)."""
         current_url = self._validate_url(url)
+        if self._brain is not None or is_ai_brain_configured():
+            title, brain_text, engine = fetch_via_ai_brain(
+                current_url,
+                brain=self._brain,
+                max_chars=MAX_EXTRACTED_CHARS_PER_PAGE,
+            )
+            if brain_text:
+                host = urlparse(current_url).netloc or current_url
+                return FetchedWebPage(
+                    url=current_url,
+                    title=title or f"[{engine}] {host}",
+                    text_content=brain_text,
+                )
+
         try:
             return self._fetch_direct_http(current_url)
         except SSRFBlockedError:
@@ -134,6 +152,7 @@ class SafeWebFetcher:
                 settings=self._settings,
                 enable_browserbase=self._enable_browserbase,
                 enable_jina_reader=self._enable_jina_reader,
+                use_ai_brain=False,
             )
             if fallback_text:
                 host = urlparse(current_url).netloc or current_url

@@ -42,6 +42,12 @@ def _parse_research_depth(raw_depth: Any) -> ResearchDepth:
         return ResearchDepth.STANDARD
 
 
+def _parse_brain_tier(raw_tier: Any) -> str:
+    """Konvertiert gespeicherte DB-Tiers defensiv auf die gültige Positivliste."""
+    normalized = str(raw_tier or "auto").strip().lower()
+    return normalized if normalized in {"auto", "fast", "standard", "deep"} else "auto"
+
+
 def map_row_to_job(row: dict[str, Any]) -> ResearchJob:
     """Konvertiert eine Datenbankzeile aus `research_jobs` in ein `ResearchJob`-Modell."""
     raw_logs = _safe_json_loads(row.get("progress_log_json"), [])
@@ -60,6 +66,7 @@ def map_row_to_job(row: dict[str, Any]) -> ResearchJob:
         language=str(row.get("language") or "de"),
         notify_email=str(row.get("notify_email") or ""),
         model=str(row.get("model") or "gemini-3.5-flash-lite"),
+        brain_tier=_parse_brain_tier(row.get("brain_tier")),
         status=JobStatus(str(row.get("status") or "queued")),
         phase=JobPhase(str(row.get("phase") or "queued")),
         progress_percent=int(row.get("progress_percent") or 0),

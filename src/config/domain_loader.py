@@ -19,6 +19,35 @@ PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent.parent
 DEFAULT_SETTINGS_YAML_PATH: Path = PROJECT_ROOT / "config" / "settings.yaml"
 _PLACEHOLDER_PATTERN = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 
+_LEGACY_ROOT_KEYS: tuple[str, ...] = (
+    "default_model",
+    "available_models",
+    "model_routing",
+    "enable_deep_research_agent",
+)
+_LEGACY_DEPTH_KEYS: tuple[str, ...] = (
+    "estimated_duration_label",
+    "max_urls_per_subtopic",
+    "followup_rounds",
+    "single_pass",
+    "use_deep_research_agent",
+    "deep_agent_name",
+    "prefer_deep_model",
+    "inter_step_pause_seconds",
+)
+_LEGACY_LIMIT_KEYS: tuple[str, ...] = (
+    "max_open_questions_per_followup",
+    "max_chars_per_scraped_page",
+)
+_LEGACY_PROMPT_KEYS: tuple[str, ...] = (
+    "investigator_consolidation_system_prompt",
+    "investigator_consolidation_user_prompt",
+    "investigator_followup_user_prompt",
+    "investigator_quick_system_prompt",
+    "investigator_quick_user_prompt",
+    "deep_baseline_fallback_system_prompt",
+)
+
 
 @functools.lru_cache(maxsize=4)
 def load_default_domain_config(yaml_path: Path | None = None) -> DomainConfig:
@@ -66,9 +95,9 @@ def _diff_nested_dicts(base: dict[str, Any], custom: dict[str, Any]) -> dict[str
     return diff
 
 
-def _sanitize_legacy_overrides(overrides: dict[str, Any]) -> dict[str, Any]:
-    """Bereinigt veraltete Konfigurationsschlüssel (z. B. `exhaustive` oder Zeit-Labels) aus Overrides."""
-    cleaned = dict(overrides)
+def sanitize_legacy_overrides(overrides: dict[str, Any]) -> dict[str, Any]:
+    """Bereinigt veraltete Konfigurationsschlüssel (Gemini, Routing, Multi-Pass, `exhaustive`)."""
+    cleaned = {k: v for k, v in overrides.items() if k not in _LEGACY_ROOT_KEYS}
     if str(cleaned.get("default_depth") or "").strip().lower() == "exhaustive":
         cleaned["default_depth"] = "deep"
 
@@ -79,12 +108,28 @@ def _sanitize_legacy_overrides(overrides: dict[str, Any]) -> dict[str, Any]:
             if str(depth_key).strip().lower() == "exhaustive":
                 continue
             if isinstance(profile_val, dict):
-                prof_copy = dict(profile_val)
-                prof_copy.pop("estimated_duration_label", None)
-                next_profiles[depth_key] = prof_copy
+                next_profiles[depth_key] = {
+                    k: v for k, v in profile_val.items() if k not in _LEGACY_DEPTH_KEYS
+                }
             else:
                 next_profiles[depth_key] = profile_val
         cleaned["depth_profiles"] = next_profiles
+
+    raw_limits = cleaned.get("limits")
+    if isinstance(raw_limits, dict):
+        cleaned["limits"] = {k: v for k, v in raw_limits.items() if k not in _LEGACY_LIMIT_KEYS}
+
+    raw_prompts = cleaned.get("prompts")
+    if isinstance(raw_prompts, dict):
+        prompts_copy = dict(raw_prompts)
+        if "investigator_quick_system_prompt" in prompts_copy and "investigator_system_prompt" not in prompts_copy:
+            prompts_copy["investigator_system_prompt"] = prompts_copy["investigator_quick_system_prompt"]
+        if "investigator_quick_user_prompt" in prompts_copy and "investigator_user_prompt" not in prompts_copy:
+            prompts_copy["investigator_user_prompt"] = prompts_copy["investigator_quick_user_prompt"]
+        if "deep_baseline_fallback_system_prompt" in prompts_copy and "deep_baseline_system_prompt" not in prompts_copy:
+            prompts_copy["deep_baseline_system_prompt"] = prompts_copy["deep_baseline_fallback_system_prompt"]
+        cleaned["prompts"] = {k: v for k, v in prompts_copy.items() if k not in _LEGACY_PROMPT_KEYS}
+
     return cleaned
 
 
@@ -96,7 +141,7 @@ def merge_domain_config(
     if not overrides:
         return default_cfg
     base_dict = default_cfg.model_dump(mode="json")
-    sanitized_overrides = _sanitize_legacy_overrides(overrides)
+    sanitized_overrides = sanitize_legacy_overrides(overrides)
     merged_dict = deep_merge_dicts(base_dict, sanitized_overrides)
     try:
         return DomainConfig.model_validate(merged_dict)

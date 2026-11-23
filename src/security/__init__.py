@@ -1,4 +1,4 @@
-"""Security-Schicht: Exporte für SSRF-Schutz, Input-Validierung und Authentifizierung."""
+"""Security-Schicht: Exporte für Input-Validierung, Sanitization und Authentifizierung."""
 
 from src.security.auth import (
     LoginRateLimiter,
@@ -17,13 +17,11 @@ from src.security.sanitization import (
     validate_email_address,
     validate_research_request,
 )
-from src.security.ssrf_guard import is_public_ip_address, validate_safe_external_url
 
 __all__ = [
     "LoginRateLimiter",
     "generate_admin_token",
     "generate_readonly_token",
-    "is_public_ip_address",
     "resolve_credential_role",
     "resolve_safe_path",
     "sanitize_display_url",
@@ -32,7 +30,6 @@ __all__ = [
     "validate_brain_tier",
     "validate_email_address",
     "validate_research_request",
-    "validate_safe_external_url",
     "verify_admin_token",
     "verify_readonly_token",
 ]

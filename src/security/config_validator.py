@@ -8,13 +8,13 @@ import yaml
 from pydantic import ValidationError
 
 from src.config.constants import MAX_CONFIG_YAML_BYTES
+from src.config.domain_loader import sanitize_legacy_overrides
 from src.domain.domain_config import DomainConfig
 from src.domain.enums import ResearchDepth
 from src.domain.exceptions import InputValidationError
 from src.security.sanitization import (
     strip_control_characters,
     validate_format_key,
-    validate_model_identifier,
 )
 
 
@@ -30,8 +30,8 @@ def _sanitize_nested_strings(value: Any) -> Any:
 
 
 def validate_domain_config_payload(raw_data: dict[str, Any]) -> DomainConfig:
-    """Validiert ein Konfigurations-Dictionary gegen Schema-, Modell- und DoS-Grenzen."""
-    cleaned = _sanitize_nested_strings(raw_data)
+    """Validiert ein Konfigurations-Dictionary gegen Schema-, Format- und DoS-Grenzen."""
+    cleaned = sanitize_legacy_overrides(_sanitize_nested_strings(raw_data))
     try:
         config = DomainConfig.model_validate(cleaned)
     except ValidationError as exc:
@@ -40,18 +40,6 @@ def validate_domain_config_payload(raw_data: dict[str, Any]) -> DomainConfig:
         raise InputValidationError(
             f"Ungültige Fachlogik-Einstellung bei '{loc_str}': {first_err.get('msg')}"
         ) from exc
-
-    cleaned_models: list[str] = []
-    for raw_model in config.available_models:
-        valid_m = validate_model_identifier(raw_model, fallback="")
-        if valid_m and valid_m not in cleaned_models:
-            cleaned_models.append(valid_m)
-    if not cleaned_models:
-        raise InputValidationError("Mindestens ein gültiges KI-Modell muss freigegeben sein.")
-
-    default_model = validate_model_identifier(config.default_model, fallback=cleaned_models[0])
-    if default_model not in cleaned_models:
-        cleaned_models.insert(0, default_model)
 
     for fmt_key in config.report_formats:
         validate_format_key(fmt_key)
@@ -67,27 +55,7 @@ def validate_domain_config_payload(raw_data: dict[str, Any]) -> DomainConfig:
             f"Es müssen alle {len(ResearchDepth)} Recherche-Tiefen definiert sein (fehlend: {', '.join(missing_depths)})."
         )
 
-    for depth_cfg in config.depth_profiles.values():
-        if depth_cfg.deep_agent_name.strip():
-            validate_model_identifier(depth_cfg.deep_agent_name.strip())
-
-    routing = config.model_routing
-    clean_routing = routing.model_copy(
-        update={
-            "planning_model": validate_model_identifier(routing.planning_model, fallback=default_model),
-            "research_primary_model": validate_model_identifier(routing.research_primary_model, fallback=default_model),
-            "research_fallback_model": validate_model_identifier(routing.research_fallback_model, fallback="gemini-3.1-flash-lite"),
-            "synthesizer_model": validate_model_identifier(routing.synthesizer_model, fallback=default_model),
-        }
-    )
-
-    return config.model_copy(
-        update={
-            "available_models": cleaned_models,
-            "default_model": default_model,
-            "model_routing": clean_routing,
-        }
-    )
+    return config
 
 
 def parse_and_validate_domain_yaml(raw_yaml: str) -> DomainConfig:

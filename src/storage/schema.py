@@ -10,7 +10,6 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         report_format TEXT NOT NULL DEFAULT 'compact',
         language TEXT NOT NULL DEFAULT 'de',
         notify_email TEXT NOT NULL DEFAULT '',
-        model TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
         brain_tier TEXT NOT NULL DEFAULT 'auto',
         status TEXT NOT NULL DEFAULT 'queued',
         phase TEXT NOT NULL DEFAULT 'queued',
@@ -41,7 +40,6 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         key_takeaways_json TEXT NOT NULL DEFAULT '[]',
         content_markdown TEXT NOT NULL,
         citations_json TEXT NOT NULL DEFAULT '[]',
-        model_used TEXT NOT NULL DEFAULT '',
         duration_seconds INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
     );

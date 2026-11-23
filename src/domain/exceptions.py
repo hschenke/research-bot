@@ -13,10 +13,6 @@ class SecurityViolationError(ResearchBotError):
     """Verstoß gegen Sicherheitsrichtlinien (z. B. Path Traversal oder unzulässige URL)."""
 
 
-class SSRFBlockedError(SecurityViolationError):
-    """Blockierter Netzwerkzugriff auf interne, private oder nicht erlaubte Zieladressen."""
-
-
 class StorageError(ResearchBotError):
     """Fehler bei einer Datenbankabfrage oder Persistenzoperation."""
 
@@ -25,12 +21,8 @@ class StorageConnectionError(StorageError):
     """Verbindungsfehler zum Speicher-Backend (Turso Cloud oder SQLite)."""
 
 
-class WebFetchError(ResearchBotError):
-    """Fehler beim Abrufen oder Extrahieren einer externen Webseite."""
-
-
 class LLMProviderError(ResearchBotError):
-    """Fehler bei der Kommunikation mit der KI-Schnittstelle (Gemini API)."""
+    """Fehler bei der Kommunikation mit dem zentralen AI-Brain."""
 
 
 class DispatchError(ResearchBotError):

@@ -24,10 +24,10 @@ def render_prompts_tab(
     repository: ResearchRepository,
     is_admin: bool,
 ) -> None:
-    """Rendert alle System- und User-Prompts sowie Fallback-Templates editierbar."""
+    """Rendert alle Single-Pass System- und User-Prompts sowie Fallback-Templates editierbar."""
     st.caption(
         "Platzhalter: `{topic}`, `{focus_block}`, `{style_rules}`, "
-        "`{format_override_rules}`, `{depth_label}`, `{min_subtopics}`, `{max_subtopics}`, `{followup_guidance}`, `{target_word_range}`."
+        "`{format_override_rules}`, `{depth_label}`, `{min_subtopics}`, `{max_subtopics}`, `{target_word_range}`."
     )
     p = domain_config.prompts
 
@@ -46,61 +46,55 @@ def render_prompts_tab(
                 disabled=not is_admin,
             )
 
-        with st.expander("2️⃣ Deep Baseline Prompts", expanded=False):
-            base_usr = st.text_area(
-                "Deep Agent (`deep_baseline_prompt`)",
-                value=p.deep_baseline_prompt,
-                height=100,
-                disabled=not is_admin,
-            )
-            base_fb = st.text_area(
-                "Fallback System (`deep_baseline_fallback_system_prompt`)",
-                value=p.deep_baseline_fallback_system_prompt,
-                height=75,
-                disabled=not is_admin,
-            )
-
-        with st.expander("3️⃣ Investigator & Consolidation Prompts", expanded=False):
-            q_sys = st.text_area(
-                "Quick System (`investigator_quick_system_prompt`)",
-                value=p.investigator_quick_system_prompt,
+        with st.expander("2️⃣ Investigator Prompts (Single-Pass)", expanded=False):
+            inv_sys = st.text_area(
+                "Standard System (`investigator_system_prompt`)",
+                value=p.investigator_system_prompt,
                 height=90,
                 disabled=not is_admin,
             )
-            q_usr = st.text_area(
-                "Quick User (`investigator_quick_user_prompt`)",
-                value=p.investigator_quick_user_prompt,
-                height=150,
+            inv_usr = st.text_area(
+                "Standard User (`investigator_user_prompt`)",
+                value=p.investigator_user_prompt,
+                height=145,
                 disabled=not is_admin,
             )
             d_sys = st.text_area(
                 "Deep System (`investigator_deep_system_prompt`)",
                 value=p.investigator_deep_system_prompt,
-                height=85,
+                height=90,
                 disabled=not is_admin,
             )
             d_usr = st.text_area(
                 "Deep User (`investigator_deep_user_prompt`)",
                 value=p.investigator_deep_user_prompt,
-                height=150,
+                height=155,
                 disabled=not is_admin,
             )
-            c_sys = st.text_area(
-                "Consolidation System (`investigator_consolidation_system_prompt`)",
-                value=p.investigator_consolidation_system_prompt,
+
+        with st.expander("3️⃣ Deep Research Boost (Baseline & Fact-Check)", expanded=False):
+            base_sys = st.text_area(
+                "Baseline System (`deep_baseline_system_prompt`)",
+                value=p.deep_baseline_system_prompt,
                 height=85,
                 disabled=not is_admin,
             )
-            c_usr = st.text_area(
-                "Consolidation User (`investigator_consolidation_user_prompt`)",
-                value=p.investigator_consolidation_user_prompt,
-                height=185,
+            base_usr = st.text_area(
+                "Baseline User (`deep_baseline_prompt`)",
+                value=p.deep_baseline_prompt,
+                height=115,
                 disabled=not is_admin,
             )
-            f_usr = st.text_area(
-                "Follow-up User (`investigator_followup_user_prompt`)",
-                value=p.investigator_followup_user_prompt,
-                height=110,
+            ver_sys = st.text_area(
+                "Fact-Check System (`deep_verification_system_prompt`)",
+                value=p.deep_verification_system_prompt,
+                height=85,
+                disabled=not is_admin,
+            )
+            ver_usr = st.text_area(
+                "Fact-Check User (`deep_verification_user_prompt`)",
+                value=p.deep_verification_user_prompt,
+                height=140,
                 disabled=not is_admin,
             )
 
@@ -131,15 +125,14 @@ def render_prompts_tab(
         updated_prompts = PromptTemplatesConfig(
             planner_system_prompt=planner_sys,
             planner_user_prompt=planner_usr,
+            deep_baseline_system_prompt=base_sys,
             deep_baseline_prompt=base_usr,
-            deep_baseline_fallback_system_prompt=base_fb,
-            investigator_quick_system_prompt=q_sys,
-            investigator_quick_user_prompt=q_usr,
+            investigator_system_prompt=inv_sys,
+            investigator_user_prompt=inv_usr,
             investigator_deep_system_prompt=d_sys,
             investigator_deep_user_prompt=d_usr,
-            investigator_consolidation_system_prompt=c_sys,
-            investigator_consolidation_user_prompt=c_usr,
-            investigator_followup_user_prompt=f_usr,
+            deep_verification_system_prompt=ver_sys,
+            deep_verification_user_prompt=ver_usr,
             synthesizer_system_prompt=s_sys,
             synthesizer_user_prompt=s_usr,
         )
@@ -156,7 +149,7 @@ def _render_fallback_templates_inputs(
     domain_config: DomainConfig,
     is_admin: bool,
 ) -> tuple[list[FallbackSubtopicTemplate], list[FallbackSubtopicTemplate]]:
-    with st.expander("5️⃣ Fallback Templates (Offline / 429)", expanded=False):
+    with st.expander("5️⃣ Fallback Templates (Notfall-Plan)", expanded=False):
         de_out = _render_lang_fallback_list("de", "Deutsch (`de`)", domain_config.fallback_plan_templates.de, is_admin)
         en_out = _render_lang_fallback_list("en", "English (`en`)", domain_config.fallback_plan_templates.en, is_admin)
     return de_out, en_out
@@ -230,6 +223,7 @@ def persist_config_update(repository: ResearchRepository, candidate: DomainConfi
     try:
         validated = validate_domain_config_payload(candidate.model_dump(mode="json"))
         repository.save_domain_config(validated)
+        clear_domain_editor_state()
         st.session_state["_rules_flash_msg"] = "✅ Einstellungen gespeichert."
         st.session_state["_force_nav_tab"] = "rules"
         st.rerun()
@@ -238,7 +232,7 @@ def persist_config_update(repository: ResearchRepository, candidate: DomainConfi
 
 
 def clear_domain_editor_state() -> None:
-    """Entfernt gecachte Formular-Keys, damit Reset/YAML-Import sofort alle Felder aktualisiert."""
+    """Entfernt gecachte Formular- & DomainConfig-Keys für sofortige Synchronisierung."""
+    st.session_state.pop("_cached_domain_config", None)
     for state_key in [k for k in st.session_state if str(k).startswith("dcfg_")]:
         st.session_state.pop(state_key, None)
-

@@ -13,8 +13,6 @@ import yaml
 from dotenv import load_dotenv
 
 from src.config.constants import (
-    DEFAULT_DEEP_MODEL,
-    DEFAULT_FAST_MODEL,
     DEFAULT_MAX_CONCURRENT_LOCAL_JOBS,
     DEFAULT_SQLITE_REL_PATH,
     DEFAULT_STALE_JOB_MINUTES,
@@ -83,11 +81,6 @@ class AppSettings:
     Alle sensiblen Felder nutzen `repr=False`, damit niemals Secrets in Logs landen.
     """
 
-    gemini_api_key: str = field(default="", repr=False)
-    gemini_fast_model: str = DEFAULT_FAST_MODEL
-    gemini_deep_model: str = DEFAULT_DEEP_MODEL
-    enable_deep_research_agent: bool = True
-
     turso_url: str = ""
     turso_auth_token: str = field(default="", repr=False)
     sqlite_path: str = DEFAULT_SQLITE_REL_PATH
@@ -114,21 +107,6 @@ class AppSettings:
     default_language: str = "de"
     default_depth: ResearchDepth = ResearchDepth.STANDARD
 
-    browserbase_api_key: str = field(default="", repr=False)
-    browserbase_project_id: str = ""
-    reddit_client_id: str = field(default="", repr=False)
-    reddit_client_secret: str = field(default="", repr=False)
-
-    @property
-    def has_browserbase_configured(self) -> bool:
-        """Prüft, ob Browserbase für Headless-Browser-Sessions hinterlegt ist."""
-        return bool(self.browserbase_api_key and not self.browserbase_api_key.startswith("your_"))
-
-    @property
-    def has_reddit_api_configured(self) -> bool:
-        """Prüft, ob offizielle Reddit-API-Zugangsdaten konfiguriert sind."""
-        return bool(self.reddit_client_id and self.reddit_client_secret)
-
     @property
     def has_turso_configured(self) -> bool:
         """Prüft, ob gültige Turso-Zugangsdaten gesetzt sind."""
@@ -138,11 +116,6 @@ class AppSettings:
             and not self.turso_auth_token.startswith("your_")
             and "deine-datenbank" not in self.turso_url
         )
-
-    @property
-    def has_gemini_configured(self) -> bool:
-        """Prüft, ob ein echter Gemini API Key hinterlegt ist."""
-        return bool(self.gemini_api_key and not self.gemini_api_key.startswith("your_"))
 
     @property
     def has_github_worker_configured(self) -> bool:
@@ -173,17 +146,7 @@ def load_app_settings(yaml_path: Path | None = None) -> AppSettings:
     raw_smtp_port = get_secret_or_env("SMTP_PORT", "587")
     smtp_port = int(raw_smtp_port) if raw_smtp_port.isdigit() else 587
 
-    raw_enable_agent = get_secret_or_env(
-        "ENABLE_DEEP_RESEARCH_AGENT",
-        str(yaml_cfg.get("enable_deep_research_agent", True)),
-    )
-    enable_agent = raw_enable_agent.lower() in {"1", "true", "yes", "on"}
-
     return AppSettings(
-        gemini_api_key=get_secret_or_env("GEMINI_API_KEY"),
-        gemini_fast_model=get_secret_or_env("GEMINI_MODEL", DEFAULT_FAST_MODEL),
-        gemini_deep_model=get_secret_or_env("GEMINI_DEEP_MODEL", DEFAULT_DEEP_MODEL),
-        enable_deep_research_agent=enable_agent,
         turso_url=turso_url,
         turso_auth_token=turso_key,
         sqlite_path=get_secret_or_env("SQLITE_PATH", DEFAULT_SQLITE_REL_PATH),
@@ -222,8 +185,4 @@ def load_app_settings(yaml_path: Path | None = None) -> AppSettings:
             str(yaml_cfg.get("default_depth", "standard")),
             ResearchDepth.STANDARD,
         ),
-        browserbase_api_key=get_secret_or_env("BROWSERBASE_API_KEY"),
-        browserbase_project_id=get_secret_or_env("BROWSERBASE_PROJECT_ID"),
-        reddit_client_id=get_secret_or_env("REDDIT_CLIENT_ID"),
-        reddit_client_secret=get_secret_or_env("REDDIT_CLIENT_SECRET"),
     )

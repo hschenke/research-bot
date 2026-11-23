@@ -65,7 +65,7 @@ def render_domain_config_view(
         [
             "🧠 AI-Brain Optionen",
             "✂️ Style & Formats",
-            "🤖 Prompts",
+            "✍️ Prompts",
             "📊 Depth Profiles",
             "⚙️ Limits & Defaults",
             "📄 Raw YAML",

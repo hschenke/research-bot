@@ -1,25 +1,20 @@
-"""Research-Engine-Schicht: Öffentliche Exporte für Orchestrator, KI-Client und Web-Fetcher."""
+"""Research-Engine-Schicht: Öffentliche Exporte für AI-Brain-Gateway und Single-Pass-Orchestrator."""
 
-from src.research.gemini_client import (
+from src.research.brain_client import is_ai_brain_configured
+from src.research.brain_gateway import (
     BrainResearchGateway,
-    GeminiInteractionsGateway,
     GroundedGeneration,
     ResearchLLMGateway,
     create_research_gateway,
-    is_ai_brain_configured,
 )
 from src.research.orchestrator import ReportNotifier, ResearchOrchestrator
-from src.research.web_fetcher import FetchedWebPage, SafeWebFetcher
 
 __all__ = [
     "BrainResearchGateway",
-    "FetchedWebPage",
-    "GeminiInteractionsGateway",
     "GroundedGeneration",
     "ReportNotifier",
     "ResearchLLMGateway",
     "ResearchOrchestrator",
-    "SafeWebFetcher",
     "create_research_gateway",
     "is_ai_brain_configured",
 ]

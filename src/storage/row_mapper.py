@@ -65,7 +65,6 @@ def map_row_to_job(row: dict[str, Any]) -> ResearchJob:
         report_format=str(row.get("report_format") or "compact"),
         language=str(row.get("language") or "de"),
         notify_email=str(row.get("notify_email") or ""),
-        model=str(row.get("model") or "gemini-3.5-flash-lite"),
         brain_tier=_parse_brain_tier(row.get("brain_tier")),
         status=JobStatus(str(row.get("status") or "queued")),
         phase=JobPhase(str(row.get("phase") or "queued")),
@@ -105,7 +104,6 @@ def map_row_to_report(row: dict[str, Any]) -> ResearchReport:
         key_takeaways=takeaways,
         content_markdown=str(row.get("content_markdown") or ""),
         citations=citations,
-        model_used=str(row.get("model_used") or ""),
         duration_seconds=int(row.get("duration_seconds") or 0),
         created_at=str(row.get("created_at") or ""),
     )

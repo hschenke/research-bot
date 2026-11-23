@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -12,21 +11,17 @@ from src.domain.enums import JobPhase, JobStatus, ResearchDepth
 
 @dataclass(frozen=True)
 class DepthProfile:
-    """Konfigurationsprofil für eine Recherche-Tiefe."""
+    """Konfigurationsprofil für eine Recherche-Tiefe (strikter Single-Pass + Deep-Boost)."""
 
     depth: ResearchDepth
     label: str
     subtopic_count: int
-    max_urls_per_subtopic: int
-    followup_rounds: int
-    use_deep_research_agent: bool
-    deep_agent_name: str
-    inter_step_pause_seconds: float
-    single_pass: bool = False
-    target_word_range: str = "350–650 Wörter"
+    target_word_range: str = "400–700 Wörter"
     max_subtopic_bullets: int = 6
-    parallel_subtopics: int = 2
-    prefer_deep_model: bool = False
+    parallel_subtopics: int = 3
+    enable_deep_baseline: bool = False
+    enable_deep_verification: bool = False
+    deep_detail_mode: bool = False
 
 
 class ResearchRequest(BaseModel):
@@ -40,7 +35,6 @@ class ResearchRequest(BaseModel):
     report_format: str = Field(default="compact", min_length=1, max_length=40)
     language: str = Field(default="de", pattern=r"^(de|en)$")
     notify_email: str = Field(default="", max_length=254)
-    model: str = Field(default="gemini-3.5-flash-lite", min_length=1, max_length=100)
     brain_tier: str = Field(default="auto", pattern=r"^(auto|fast|standard|deep)$")
 
 
@@ -66,7 +60,7 @@ class SubTopicPlan(BaseModel):
 
 
 class ResearchPlan(BaseModel):
-    """Strukturierter Gesamtplan für die mehrstufige Web-Recherche."""
+    """Strukturierter Gesamtplan für die Single-Pass-Web-Recherche."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -84,7 +78,6 @@ class SubTopicFinding(BaseModel):
     title: str
     analysis_markdown: str
     key_facts: list[str] = Field(default_factory=list)
-    open_questions: list[str] = Field(default_factory=list)
     citations: list[SourceCitation] = Field(default_factory=list)
 
 
@@ -101,7 +94,7 @@ class ProgressLogEntry(BaseModel):
 class ResearchJob(BaseModel):
     """Persistenter Zustand eines Recherche-Auftrags in der Datenbank."""
 
-    model_config = ConfigDict(frozen=True, extra="allow")
+    model_config = ConfigDict(frozen=True)
 
     id: str
     topic: str
@@ -110,7 +103,6 @@ class ResearchJob(BaseModel):
     report_format: str = "compact"
     language: str = "de"
     notify_email: str = ""
-    model: str = Field(default="gemini-3.5-flash-lite")
     brain_tier: str = Field(default="auto")
     status: JobStatus = JobStatus.QUEUED
     phase: JobPhase = JobPhase.QUEUED
@@ -125,15 +117,6 @@ class ResearchJob(BaseModel):
     completed_at: str | None = None
     heartbeat_at: str | None = None
     progress_log: list[ProgressLogEntry] = Field(default_factory=list)
-
-    def __getattr__(self, name: str) -> Any:
-        if name == "model":
-            return "gemini-3.5-flash-lite"
-        if name == "report_format":
-            return "compact"
-        if name == "brain_tier":
-            return "auto"
-        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
 
 class ResearchReport(BaseModel):
@@ -150,6 +133,5 @@ class ResearchReport(BaseModel):
     key_takeaways: list[str] = Field(default_factory=list)
     content_markdown: str
     citations: list[SourceCitation] = Field(default_factory=list)
-    model_used: str = ""
     duration_seconds: int = 0
     created_at: str = ""

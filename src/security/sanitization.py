@@ -23,6 +23,8 @@ _EMAIL_LOCAL_PATTERN = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$")
 _EMAIL_DOMAIN_PATTERN = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 _CONTROL_CHARS_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\]]{1,500})\]\(([^)\s]{1,2048})\)")
+_FORMAT_KEY_PATTERN = re.compile(r"^[a-z0-9_]{2,40}$")
+_ALLOWED_BRAIN_TIERS: frozenset[str] = frozenset({"auto", "fast", "standard", "deep"})
 
 
 def strip_control_characters(value: str) -> str:
@@ -52,21 +54,6 @@ def validate_email_address(raw_email: str) -> str:
     return email
 
 
-_MODEL_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9\.\-_]+$")
-_FORMAT_KEY_PATTERN = re.compile(r"^[a-z0-9_]{2,40}$")
-
-
-def validate_model_identifier(raw_model: str, fallback: str = "gemini-3.5-flash-lite") -> str:
-    """Prüft einen KI-Modellnamen strikt gegen eine Zeichen-Positivliste."""
-    clean_model = strip_control_characters(raw_model).strip() or fallback
-    if len(clean_model) > 100 or not _MODEL_NAME_PATTERN.match(clean_model):
-        raise InputValidationError(f"Ungültiger Modellbezeichner: '{clean_model[:40]}'")
-    return clean_model
-
-
-_ALLOWED_BRAIN_TIERS: frozenset[str] = frozenset({"auto", "fast", "standard", "deep"})
-
-
 def validate_format_key(raw_format: str, fallback: str = "compact") -> str:
     """Validiert den Schlüssel eines Berichtsformats per Whitelist."""
     clean_fmt = strip_control_characters(raw_format).strip().lower() or fallback
@@ -89,7 +76,6 @@ def validate_research_request(
     depth: ResearchDepth = ResearchDepth.STANDARD,
     language: str = "de",
     notify_email: str = "",
-    model: str = "gemini-3.5-flash-lite",
     report_format: str = "compact",
     brain_tier: str = "auto",
 ) -> ResearchRequest:
@@ -114,20 +100,14 @@ def validate_research_request(
     if clean_lang not in {"de", "en"}:
         raise InputValidationError("Unterstützte Sprachen sind 'de' und 'en'.")
 
-    clean_email = validate_email_address(notify_email)
-    clean_model = validate_model_identifier(model)
-    clean_format = validate_format_key(report_format)
-    clean_tier = validate_brain_tier(brain_tier)
-
     return ResearchRequest(
         topic=clean_topic,
         focus_instructions=clean_focus,
         depth=depth,
-        report_format=clean_format,
+        report_format=validate_format_key(report_format),
         language=clean_lang,
-        notify_email=clean_email,
-        model=clean_model,
-        brain_tier=clean_tier,
+        notify_email=validate_email_address(notify_email),
+        brain_tier=validate_brain_tier(brain_tier),
     )
 
 

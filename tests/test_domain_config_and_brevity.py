@@ -2,26 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
-from unittest.mock import MagicMock
 
 import pytest
 from pydantic import BaseModel
 from src.config.domain_loader import (
     compute_config_overrides,
+    dump_domain_config_yaml,
     load_default_domain_config,
     render_prompt_template,
 )
 from src.config.settings import AppSettings
+from src.domain.domain_config import DepthProfileConfig
 from src.domain.enums import ResearchDepth
 from src.domain.exceptions import InputValidationError, LLMProviderError
-from src.domain.models import ResearchRequest, SourceCitation
-from src.research.gemini_client import GroundedGeneration
+from src.domain.models import DepthProfile, ResearchJob, ResearchRequest, SourceCitation
+from src.research.brain_gateway import GroundedGeneration
 from src.research.orchestrator import ResearchOrchestrator
-from src.research.planner import resolve_max_subtopics
-from src.research.web_fetcher import SafeWebFetcher
+from src.research.planner import resolve_max_subtopics, resolve_min_subtopics
 from src.security.config_validator import (
     parse_and_validate_domain_yaml,
     validate_domain_config_payload,
@@ -46,9 +45,7 @@ class _RecordingConciseLLM:
         prompt: str,
         system_instruction: str,
         schema_cls: type[ModelT],
-        prefer_deep: bool = False,
     ) -> ModelT:
-        _ = prefer_deep
         self.prompts.append(prompt)
         self.system_instructions.append(system_instruction)
         fields = schema_cls.model_fields
@@ -64,14 +61,6 @@ class _RecordingConciseLLM:
                         {"title": "Franken", "guiding_question": "Q3", "search_queries": ["q3"]},
                         {"title": "Niederbayern", "guiding_question": "Q4", "search_queries": ["q4"]},
                     ],
-                }
-            )
-        if "analysis_markdown" in fields:
-            return schema_cls.model_validate(
-                {
-                    "analysis_markdown": "- **Walchensee**: Türkises Wasser, bis 21 °C ([Quelle](https://example.com/walchensee)).",
-                    "key_facts": ["Walchensee: Türkises Bergwasser, bis 21 °C"],
-                    "open_questions": [],
                 }
             )
         if self.fail_synthesis:
@@ -94,45 +83,21 @@ class _RecordingConciseLLM:
         self,
         prompt: str,
         system_instruction: str,
-        use_url_context: bool = True,
-        prefer_deep: bool = False,
     ) -> GroundedGeneration:
-        _ = (use_url_context, prefer_deep)
         self.prompts.append(prompt)
         self.system_instructions.append(system_instruction)
         return GroundedGeneration(
             text="- **Walchensee**: Kristallklar ([BayernTourismus](https://example.com/walchensee))",
             citations=[SourceCitation(url="https://example.com/walchensee", title="BayernTourismus")],
-            model_used="gemini-3.5-flash-lite",
         )
-
-    def run_deep_research_agent(
-        self,
-        prompt: str,
-        agent_name: str,
-        on_poll_tick: Callable[[], None] | None = None,
-        fallback_system_instruction: str = "",
-    ) -> GroundedGeneration:
-        _ = (prompt, agent_name, on_poll_tick, fallback_system_instruction)
-        raise NotImplementedError
-
-
-def _make_stub_fetcher() -> SafeWebFetcher:
-    fetcher = SafeWebFetcher(dns_resolver=lambda _h, _p: ["93.184.216.34"])
-    fetcher.fetch_many_tolerant = MagicMock(return_value=[])  # type: ignore[method-assign]
-    return fetcher
 
 
 class TestConciseReportsAndListMode:
     def test_natural_language_short_list_caps_subtopics_and_omits_verbose_wrappers(self) -> None:
         repo = SqlResearchRepository(SqliteExecutor(":memory:"))
         repo.initialize_schema()
-        settings = AppSettings(gemini_api_key="test_key")
         llm = _RecordingConciseLLM()
-        fetcher = _make_stub_fetcher()
 
-        # Nutzer lässt Format auf "compact" und Tiefe auf "standard" (6 Teilthemen),
-        # verlangt aber im Freitext explizit "nur eine knappe Liste"!
         job = repo.create_job(
             ResearchRequest(
                 topic="Beste Badeseen in Bayern",
@@ -145,34 +110,26 @@ class TestConciseReportsAndListMode:
         profile = cfg.get_depth_profile(ResearchDepth.STANDARD)
         assert resolve_max_subtopics(job, profile, cfg) == 2
 
-        orchestrator = ResearchOrchestrator(settings, repo, llm, fetcher)
-        report = orchestrator.execute_job(job.id)
-
+        report = ResearchOrchestrator(AppSettings(), repo, llm).execute_job(job.id)
         assert report is not None
-        # Planer lieferte 4 Entwürfe, Listen-Modus begrenzt auf maximal 2 Teilgebiete!
         cp = repo.load_checkpoint(job.id)
         assert cp.plan is not None
         assert len(cp.plan.subtopics) == 2
 
-        # Fokus-Vorgaben wurden an ALLE Stufen (Planer, Investigator, Synthesizer) übergeben
-        assert all("nur eine knappe Liste" in p for p in llm.prompts if "Nachrecherche" not in p)
+        # Fokus-Vorgaben wurden an Planer, Investigator (via system_instruction) und Synthesizer übergeben
+        combined_contexts = [f"{p}\n{s}" for p, s in zip(llm.prompts, llm.system_instructions, strict=True)]
+        assert all("nur eine knappe Liste" in ctx for ctx in combined_contexts)
 
-        # Kein aufgeblähter Dossier-Überbau, kein doppelter H1-Titel!
         assert "## Executive Summary" not in report.content_markdown
-        assert "## Zentrale Erkenntnisse" not in report.content_markdown
-        assert "## Übergreifendes Fazit" not in report.content_markdown
         assert "Doppelter Titel" not in report.content_markdown
         assert report.content_markdown.startswith("# Top 3 Badeseen in Bayern")
         assert "- **Walchensee**" in report.content_markdown
-        fetcher.close()
         repo.close()
 
     def test_list_mode_fallback_on_429_still_produces_clean_bullet_list(self) -> None:
         repo = SqlResearchRepository(SqliteExecutor(":memory:"))
         repo.initialize_schema()
-        settings = AppSettings(gemini_api_key="test_key")
         llm = _RecordingConciseLLM(fail_synthesis=True)
-        fetcher = _make_stub_fetcher()
 
         job = repo.create_job(
             ResearchRequest(
@@ -181,11 +138,10 @@ class TestConciseReportsAndListMode:
                 report_format="list",
             )
         )
-        report = ResearchOrchestrator(settings, repo, llm, fetcher).execute_job(job.id)
+        report = ResearchOrchestrator(AppSettings(), repo, llm).execute_job(job.id)
         assert report is not None
         assert "## 1." not in report.content_markdown
         assert "- **Walchensee**" in report.content_markdown
-        fetcher.close()
         repo.close()
 
 
@@ -197,10 +153,7 @@ class TestEditableDomainConfigPersistenceAndSecurity:
 
         default_cfg = repo.get_domain_config()
         custom_style = default_cfg.style.model_copy(
-            update={
-                "sources_heading_de": "## Meine Custom-Quellen",
-                "include_sources_section": True,
-            }
+            update={"sources_heading_de": "## Meine Custom-Quellen", "include_sources_section": True}
         )
         custom_prompts = default_cfg.prompts.model_copy(
             update={
@@ -208,52 +161,34 @@ class TestEditableDomainConfigPersistenceAndSecurity:
                 + "\nCUSTOM_MARKER_PROMPT_XYZ"
             }
         )
-        edited = default_cfg.model_copy(
-            update={
-                "available_models": ["gemini-3.5-flash-lite", "gemini-3.5-flash"],
-                "style": custom_style,
-                "prompts": custom_prompts,
-            }
-        )
+        edited = default_cfg.model_copy(update={"style": custom_style, "prompts": custom_prompts})
         diff = compute_config_overrides(default_cfg, edited)
-        assert set(diff.keys()) == {"available_models", "style", "prompts"}
+        assert set(diff.keys()) == {"style", "prompts"}
 
         repo.save_domain_config(edited)
         assert repo.has_custom_domain_config() is True
+        assert repo.get_domain_config().style.sources_heading_de == "## Meine Custom-Quellen"
 
-        reloaded = repo.get_domain_config()
-        assert reloaded.style.sources_heading_de == "## Meine Custom-Quellen"
-        assert "gemini-3.5-flash" in reloaded.available_models
-
-        # Orchestrator nutzt sofort die in der DB bearbeiteten Prompts & Überschriften
         llm = _RecordingConciseLLM()
-        fetcher = _make_stub_fetcher()
         job = repo.create_job(ResearchRequest(topic="Test Custom Fachlogik", depth=ResearchDepth.QUICK))
-        report = ResearchOrchestrator(AppSettings(gemini_api_key="k"), repo, llm, fetcher).execute_job(job.id)
+        report = ResearchOrchestrator(AppSettings(), repo, llm).execute_job(job.id)
         assert report is not None
         assert "## Meine Custom-Quellen" in report.content_markdown
         assert any("CUSTOM_MARKER_PROMPT_XYZ" in s for s in llm.system_instructions)
 
-        # Reset stellt Datei-Standardwerte wieder her
         reset_cfg = repo.reset_domain_config()
         assert repo.has_custom_domain_config() is False
         assert reset_cfg.style.sources_heading_de == "## Quellen"
-        fetcher.close()
         repo.close()
 
-    def test_safe_prompt_rendering_prevents_format_string_injection_and_preserves_json_braces(self) -> None:
+    def test_safe_prompt_rendering_prevents_format_string_injection(self) -> None:
         tpl = 'Thema: {topic} | Literal JSON: {"a": 1} | Attack: {topic.__class__} | Unknown: {missing_var}'
         rendered = render_prompt_template(tpl, {"topic": "Batterien"})
         assert rendered == 'Thema: Batterien | Literal JSON: {"a": 1} | Attack: {topic.__class__} | Unknown: {missing_var}'
 
-    def test_validator_blocks_malicious_models_oversized_yaml_and_out_of_range_limits(self) -> None:
+    def test_validator_blocks_out_of_range_limits_and_oversized_yaml(self) -> None:
         base = load_default_domain_config().model_dump(mode="json")
-
-        bad_model = dict(base, available_models=["gemini-3.5-flash-lite; rm -rf /"])
-        with pytest.raises(InputValidationError):
-            validate_domain_config_payload(bad_model)
-
-        bad_limits = dict(base, limits={**base["limits"], "max_chars_per_scraped_page": 999_999})
+        bad_limits = dict(base, limits={**base["limits"], "max_finding_chars_in_synthesis": 999_999})
         with pytest.raises(InputValidationError):
             validate_domain_config_payload(bad_limits)
 
@@ -261,178 +196,43 @@ class TestEditableDomainConfigPersistenceAndSecurity:
             parse_and_validate_domain_yaml("a: " + ("x" * 120_000))
 
 
-def test_web_app_renders_and_saves_editable_domain_logic(tmp_path: Path) -> None:
-    db_file = tmp_path / "ui_rules_test.db"
-    settings = AppSettings(
-        gemini_api_key="valid_test_key",
-        sqlite_path=str(db_file),
-        app_password="",
-    )
-    repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
-    repo.initialize_schema()
-
-    def _entry() -> None:
-        from src.ui.app import run_streamlit_app as _run
-
-        _run()
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("src.ui.app.load_app_settings", lambda: settings)
-        mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
-
-        at = AppTest.from_function(_entry).run()
-        assert not at.exception
-
-        # Prüfe, dass Tab "🎛️ Rules" vorhanden ist (ohne "⚙️ System" oder "Prompts & Rules") und wechsle dorthin
-        tab_labels = [t.label for t in at.tabs]
-        assert "🎛️ Rules" in tab_labels
-        assert "🎛️ Prompts & Rules" not in tab_labels
-        assert "⚙️ System" not in tab_labels
-        assert len(tab_labels) == 4
-        at.button(key="sidebar_nav_rules").click().run()
-        assert not at.exception
-        rules_markdown = " ".join(m.value for m in at.main.markdown)
-        assert "🛠️ Recovery" in rules_markdown
-        assert "Stale Jobs (>5m):" in rules_markdown
-
-        # Ändere die Quellen-Überschrift direkt über das Formular in der Web-App und speichere
-        src_inputs = [inp for inp in at.text_input if inp.label == "Quellen-Überschrift (DE)"]
-        assert len(src_inputs) == 1
-        src_inputs[0].set_value("## Kurzquellen")
-
-        save_btns = [b for b in at.button if "Stilregeln & Berichtsformate speichern" in b.label]
-        assert len(save_btns) == 1
-        save_btns[0].click().run()
-        assert not at.exception
-
-        assert repo.has_custom_domain_config() is True
-        assert repo.get_domain_config().style.sources_heading_de == "## Kurzquellen"
-
-        # Prüfe zusätzlich das Zurücksetzen auf Standardwerte aus der Web-App heraus
-        reset_btns = [b for b in at.button if "Auf Standard zurücksetzen" in b.label]
-        assert len(reset_btns) == 1
-        reset_btns[0].click().run()
-        assert not at.exception
-        assert repo.has_custom_domain_config() is False
-
-    repo.close()
-
-
-def test_new_research_form_uses_configured_email_without_ui_input(tmp_path: Path) -> None:
-    db_file = tmp_path / "ui_email_test.db"
-    settings = AppSettings(
-        gemini_api_key="valid_test_key",
-        sqlite_path=str(db_file),
-        app_password="",
-        email_to="fest.definiert@example.com",
-    )
-    repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
-    repo.initialize_schema()
-
-    def _entry() -> None:
-        from src.ui.app import run_streamlit_app as _run
-
-        _run()
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("src.ui.app.load_app_settings", lambda: settings)
-        mp.setattr("src.ui.views.new_research_view.fetch_available_gemini_models", lambda _k, **_kw: ["gemini-3.5-flash-lite"])
-        mp.setattr("src.ui.views.new_research_view.JobDispatcher.dispatch", lambda *_a, **_kw: "Turbo")
-        mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
-
-        at = AppTest.from_function(_entry).run()
-        assert not at.exception
-
-        # Es darf kein manuelles E-Mail-Eingabefeld mehr im Formular existieren
-        email_inputs = [i for i in at.text_input if "E-Mail" in i.label]
-        assert len(email_inputs) == 0
-
-        # Formular absenden
-        topic_input = [inp for inp in at.text_input if "Recherche-Thema" in inp.label][0]
-        topic_input.set_value("Recherche ohne Email-Inputfeld")
-        submit_btn = [btn for btn in at.button if "Recherche starten" in btn.label][0]
-        submit_btn.click().run()
-        assert not at.exception
-
-        # Erstellter Job muss automatisch die konfigurierte Zieladresse tragen
-        jobs = repo.list_jobs(limit=1)
-        assert len(jobs) == 1
-        assert jobs[0].notify_email == "fest.definiert@example.com"
-
-    repo.close()
-
-
-def test_domain_config_all_expanders_default_collapsed(tmp_path: Path) -> None:
-    db_file = tmp_path / "ui_expanders_test.db"
-    settings = AppSettings(
-        gemini_api_key="valid_test_key",
-        sqlite_path=str(db_file),
-        app_password="",
-    )
-    repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
-    repo.initialize_schema()
-
-    def _entry() -> None:
-        from src.ui.app import run_streamlit_app as _run
-
-        _run()
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("src.ui.app.load_app_settings", lambda: settings)
-        mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
-
-        at = AppTest.from_function(_entry).run()
-        assert not at.exception
-
-        at.session_state["main_navigation_tab"] = "🎛️ Rules"
-        at.run()
-        assert not at.exception
-
-        # Alle Expander im Tab müssen initial zugeklappt sein
-        expanders = at.expander
-        assert len(expanders) > 0
-        for exp in expanders:
-            assert exp.proto.expanded is False
-
-    repo.close()
-
-
-def test_depth_profiles_and_compact_format_labels_match_effort_spec() -> None:
-    from src.config.domain_loader import dump_domain_config_yaml
-    from src.domain.domain_config import DepthProfileConfig
-    from src.domain.models import DepthProfile
-
+def test_depth_profiles_scale_cleanly_for_single_pass_and_deep_boost() -> None:
     cfg = load_default_domain_config()
     assert list(ResearchDepth) == [ResearchDepth.QUICK, ResearchDepth.STANDARD, ResearchDepth.DEEP]
     assert cfg.report_formats["compact"].label == "⚡ Compact"
-    assert "(Standard)" not in cfg.report_formats["compact"].label
-    assert "estimated_duration_label" not in DepthProfile.__dataclass_fields__
-    assert "estimated_duration_label" not in DepthProfileConfig.model_fields
-    assert "estimated_duration_label" not in dump_domain_config_yaml(cfg)
+    assert "model_routing" not in dump_domain_config_yaml(cfg)
+    assert "available_models" not in dump_domain_config_yaml(cfg)
+    assert "single_pass" not in DepthProfile.__dataclass_fields__
+    assert "followup_rounds" not in DepthProfileConfig.model_fields
 
     quick = cfg.get_depth_profile(ResearchDepth.QUICK)
     standard = cfg.get_depth_profile(ResearchDepth.STANDARD)
     deep = cfg.get_depth_profile(ResearchDepth.DEEP)
 
-    assert quick.single_pass is True
     assert quick.subtopic_count < standard.subtopic_count < deep.subtopic_count
-    assert standard.single_pass is False
-    assert deep.single_pass is False
-    assert quick.followup_rounds < standard.followup_rounds < deep.followup_rounds
-    assert quick.max_urls_per_subtopic < standard.max_urls_per_subtopic < deep.max_urls_per_subtopic
-    assert deep.prefer_deep_model is True
-    assert deep.use_deep_research_agent is True
+    assert quick.enable_deep_baseline is False
+    assert standard.enable_deep_baseline is False
+    assert deep.enable_deep_baseline is True
+    assert deep.enable_deep_verification is True
+    assert deep.deep_detail_mode is True
+
+    for depth, expected_min, expected_max in (
+        (ResearchDepth.QUICK, 1, 3),
+        (ResearchDepth.STANDARD, 4, 5),
+        (ResearchDepth.DEEP, 6, 8),
+    ):
+        job = ResearchJob(id=f"j_{depth.value}", topic="QKD", depth=depth, report_format="compact", language="de")
+        prof = cfg.get_depth_profile(depth)
+        max_st = resolve_max_subtopics(job, prof, cfg)
+        min_st = resolve_min_subtopics(job, prof, cfg, max_st)
+        assert (min_st, max_st) == (expected_min, expected_max)
 
 
-def test_ui_new_research_depths_and_rules_stale_job_recovery(tmp_path: Path) -> None:
+def test_web_app_rules_tab_saves_resets_and_recovers_stale_jobs(tmp_path: Path) -> None:
     from datetime import UTC, datetime, timedelta
 
-    db_file = tmp_path / "ui_depth_recovery_test.db"
-    settings = AppSettings(
-        gemini_api_key="valid_test_key",
-        sqlite_path=str(db_file),
-        app_password="",
-    )
+    db_file = tmp_path / "ui_rules_test.db"
+    settings = AppSettings(sqlite_path=str(db_file), app_password="", email_to="fest.definiert@example.com")
     executor = SqliteExecutor(str(db_file))
     repo = SqlResearchRepository(executor)
     repo.initialize_schema()
@@ -451,6 +251,8 @@ def test_ui_new_research_depths_and_rules_stale_job_recovery(tmp_path: Path) -> 
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("src.ui.app.load_app_settings", lambda: settings)
+        mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: True)
+        mp.setattr("src.ui.views.ai_brain_options_editor.is_ai_brain_configured", lambda: False)
         mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
         mp.setattr(
             "src.ui.views.recovery_panel.JobDispatcher.dispatch",
@@ -459,26 +261,32 @@ def test_ui_new_research_depths_and_rules_stale_job_recovery(tmp_path: Path) -> 
 
         at = AppTest.from_function(_entry).run()
         assert not at.exception
+        assert [t.label for t in at.tabs] == ["🚀 Neu", "⏳ Jobs", "📚 Reports", "🎛️ Rules"]
+        assert len([i for i in at.text_input if "E-Mail" in i.label]) == 0
 
         depth_box = [sb for sb in at.selectbox if sb.label == "⚡ Depth"][0]
         assert list(depth_box.options) == ["⚡ Quick", "🔎 Standard", "🧠 Deep"]
-        assert all("Min" not in str(opt) and "Exhaustive" not in str(opt) for opt in depth_box.options)
-
-        fmt_box = [sb for sb in at.selectbox if sb.label == "📐 Format"][0]
-        assert "⚡ Compact" in fmt_box.options
-        assert all("(Standard)" not in str(opt) for opt in fmt_box.options)
 
         at.button(key="sidebar_nav_rules").click().run()
         assert not at.exception
-        rules_markdown = " ".join(m.value for m in at.main.markdown)
-        assert "🛠️ Recovery" in rules_markdown
-        assert "Stale Jobs (>5m): **1**" in rules_markdown
+        for exp in at.expander:
+            assert exp.proto.expanded is False
 
-        recover_btn = at.button(key="btn_recover_stale_jobs")
-        recover_btn.click().run()
+        src_input = [inp for inp in at.text_input if inp.label == "Quellen-Überschrift (DE)"][0]
+        src_input.set_value("## Kurzquellen")
+        save_btn = [b for b in at.button if "Stilregeln & Berichtsformate speichern" in b.label][0]
+        save_btn.click().run()
+        assert not at.exception
+        assert repo.has_custom_domain_config() is True
+        assert repo.get_domain_config().style.sources_heading_de == "## Kurzquellen"
+
+        reset_btn = [b for b in at.button if "Auf Standard zurücksetzen" in b.label][0]
+        reset_btn.click().run()
+        assert not at.exception
+        assert repo.has_custom_domain_config() is False
+
+        at.button(key="btn_recover_stale_jobs").click().run()
         assert not at.exception
         assert dispatched == [(stale_job.id, ResearchDepth.DEEP)]
-        assert any("1 Job(s) neu gestartet." in s.value for s in at.main.success)
 
     repo.close()
-

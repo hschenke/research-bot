@@ -1,4 +1,4 @@
-"""Security-Tests: SSRF-Guard, DNS-Rebinding, Path-Traversal, Input-Validierung, Auth & Secret-Hygiene."""
+"""Security-Tests: Path-Traversal, Input-Validierung, XSS-Sanitization, Auth & Secret-Hygiene."""
 
 from __future__ import annotations
 
@@ -7,11 +7,7 @@ from pathlib import Path
 import pytest
 from src.config.settings import AppSettings
 from src.domain.enums import AuthRole, ResearchDepth
-from src.domain.exceptions import (
-    InputValidationError,
-    SecurityViolationError,
-    SSRFBlockedError,
-)
+from src.domain.exceptions import InputValidationError, SecurityViolationError
 from src.security.auth import (
     LoginRateLimiter,
     generate_admin_token,
@@ -27,68 +23,6 @@ from src.security.sanitization import (
     validate_email_address,
     validate_research_request,
 )
-from src.security.ssrf_guard import is_public_ip_address, validate_safe_external_url
-
-
-class TestSSRFGuard:
-    @pytest.mark.parametrize(
-        "blocked_ip",
-        [
-            "127.0.0.1",
-            "10.0.0.1",
-            "172.16.5.4",
-            "192.168.1.100",
-            "169.254.169.254",
-            "100.64.0.1",
-            "0.0.0.0",
-            "::1",
-            "fe80::1",
-            "::ffff:127.0.0.1",
-            "::ffff:169.254.169.254",
-        ],
-    )
-    def test_blocks_private_loopback_and_metadata_ips(self, blocked_ip: str) -> None:
-        assert is_public_ip_address(blocked_ip) is False
-
-    def test_allows_global_public_ip(self) -> None:
-        assert is_public_ip_address("93.184.216.34") is True
-        assert is_public_ip_address("2606:2800:220:1:248:1893:25c8:1946") is True
-
-    @pytest.mark.parametrize(
-        "unsafe_url",
-        [
-            "file:///etc/passwd",
-            "ftp://example.com/data.txt",
-            "javascript:alert(1)",
-            "http://localhost/admin",
-            "http://127.0.0.1/secret",
-            "http://169.254.169.254/latest/meta-data/",
-            "https://metadata.google.internal/computeMetadata/v1/",
-            "https://service.internal/api",
-            "https://user:pass@example.com/path",
-            "https://example.com:8080/internal",
-        ],
-    )
-    def test_rejects_unsafe_urls_before_network_call(self, unsafe_url: str) -> None:
-        with pytest.raises(SSRFBlockedError):
-            validate_safe_external_url(
-                unsafe_url,
-                dns_resolver=lambda _h, _p: ["93.184.216.34"],
-            )
-
-    def test_blocks_dns_rebinding_to_private_network(self) -> None:
-        with pytest.raises(SSRFBlockedError):
-            validate_safe_external_url(
-                "https://evil-rebind.example.org/article",
-                dns_resolver=lambda _h, _p: ["93.184.216.34", "10.12.0.5"],
-            )
-
-    def test_accepts_valid_https_public_url(self) -> None:
-        result = validate_safe_external_url(
-            "https://example.com/research/paper",
-            dns_resolver=lambda _h, _p: ["93.184.216.34"],
-        )
-        assert result == "https://example.com/research/paper"
 
 
 class TestSanitizationAndValidation:
@@ -117,7 +51,7 @@ class TestSanitizationAndValidation:
         with pytest.raises(InputValidationError):
             validate_email_address("kein_at_zeichen.de")
         with pytest.raises(InputValidationError):
-            validate_research_request(topic="ab")  # zu kurz
+            validate_research_request(topic="ab")
 
         req = validate_research_request(
             topic="  Quantencomputing Fortschritte\x00 2026  ",
@@ -125,17 +59,14 @@ class TestSanitizationAndValidation:
             depth=ResearchDepth.DEEP,
             language="de",
             notify_email="test@firma.de",
-            model="gemini-3.5-flash-lite",
+            brain_tier="deep",
         )
         assert req.topic == "Quantencomputing Fortschritte 2026"
         assert req.depth == ResearchDepth.DEEP
-        assert req.model == "gemini-3.5-flash-lite"
+        assert req.brain_tier == "deep"
 
         with pytest.raises(InputValidationError):
-            validate_research_request(
-                topic="Gültiges Thema für Test",
-                model="bad model with spaces; rm -rf",
-            )
+            validate_research_request(topic="Gültiges Thema", brain_tier="invalid; rm -rf")
 
 
 class TestAuthenticationAndSecretHygiene:
@@ -146,8 +77,6 @@ class TestAuthenticationAndSecretHygiene:
 
         assert verify_admin_token(admin_tok, secret_pw) is True
         assert verify_readonly_token(readonly_tok, secret_pw) is True
-
-        # Readonly-Token darf niemals Admin-Rechte erlangen
         assert verify_admin_token(readonly_tok, secret_pw) is False
         assert resolve_credential_role(readonly_tok, secret_pw) == AuthRole.READONLY
         assert resolve_credential_role(admin_tok, secret_pw) == AuthRole.ADMIN
@@ -173,7 +102,6 @@ class TestAuthenticationAndSecretHygiene:
 
     def test_app_settings_never_expose_secrets_in_repr(self) -> None:
         settings = AppSettings(
-            gemini_api_key="AIza_SUPER_SECRET_GEMINI",
             turso_auth_token="ey_SUPER_SECRET_TURSO",
             resend_api_key="re_SUPER_SECRET_RESEND",
             github_token="ghp_SUPER_SECRET_GITHUB",
@@ -181,7 +109,6 @@ class TestAuthenticationAndSecretHygiene:
             smtp_password="MY_SMTP_PASSWORD",
         )
         rendered = repr(settings)
-        assert "AIza_SUPER_SECRET_GEMINI" not in rendered
         assert "ey_SUPER_SECRET_TURSO" not in rendered
         assert "re_SUPER_SECRET_RESEND" not in rendered
         assert "ghp_SUPER_SECRET_GITHUB" not in rendered

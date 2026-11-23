@@ -97,15 +97,14 @@ class CheckpointAndReportStore:
             INSERT INTO research_reports (
                 job_id, title, topic, depth, language, executive_summary,
                 key_takeaways_json, content_markdown, citations_json,
-                model_used, duration_seconds, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                duration_seconds, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(job_id) DO UPDATE SET
                 title = excluded.title,
                 executive_summary = excluded.executive_summary,
                 key_takeaways_json = excluded.key_takeaways_json,
                 content_markdown = excluded.content_markdown,
                 citations_json = excluded.citations_json,
-                model_used = excluded.model_used,
                 duration_seconds = excluded.duration_seconds
         """
         update_job_sql = """
@@ -132,7 +131,6 @@ class CheckpointAndReportStore:
                         json.dumps(report.key_takeaways, ensure_ascii=False),
                         report.content_markdown,
                         json.dumps([c.model_dump() for c in report.citations], ensure_ascii=False),
-                        report.model_used,
                         report.duration_seconds,
                         report.created_at or now_iso,
                     ),

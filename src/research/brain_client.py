@@ -1,12 +1,13 @@
-"""Leichtgewichtige AI-Brain-Verbindungs-, Policy- und Konvertierungshelfer (1-Secret `AI_BRAIN_KEY`)."""
+"""Leichtgewichtige AI-Brain-Verbindungs-, Policy-, Zitat- und Laufzeithelfer (`AI_BRAIN_KEY`)."""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+import time
+from collections.abc import Callable, Sequence
 from typing import Any
 
+from src.config.constants import CANCEL_POLL_SLICE_SECONDS
 from src.domain.models import SourceCitation
 from src.security.sanitization import sanitize_display_url
 
@@ -14,6 +15,13 @@ logger = logging.getLogger(__name__)
 
 BRAIN_CALLER_NAME: str = "Research-Bot"
 VALID_BRAIN_TIERS: tuple[str, ...] = ("auto", "fast", "standard", "deep")
+_QUOTA_KEYWORDS: tuple[str, ...] = (
+    "429",
+    "too_many_requests",
+    "quota",
+    "resource_exhausted",
+    "ratelimit",
+)
 
 
 def normalize_brain_tier(raw_tier: str | None) -> str:
@@ -29,7 +37,7 @@ def is_ai_brain_configured() -> bool:
 
         return bool(ai_brain.is_configured())
     except Exception as exc:
-        logger.debug("AI-Brain Verfügbarkeitsprüfung ergab Fallback: %s", exc)
+        logger.debug("AI-Brain Verfügbarkeitsprüfung fehlgeschlagen: %s", exc)
         return False
 
 
@@ -40,35 +48,16 @@ def connect_ai_brain(caller: str = BRAIN_CALLER_NAME) -> Any:
     return ai_brain.connect(caller=caller)
 
 
-@contextmanager
-def borrow_ai_brain(
-    existing_brain: Any | None = None,
-    caller: str = BRAIN_CALLER_NAME,
-) -> Iterator[Any]:
-    """Nutzt eine vorhandene Brain-Instanz oder öffnet & schließt eine temporäre Verbindung."""
-    if existing_brain is not None:
-        yield existing_brain
-        return
-
-    brain = connect_ai_brain(caller=caller)
-    try:
-        yield brain
-    finally:
-        close_fn = getattr(brain, "close", None)
-        if callable(close_fn):
-            close_fn()
-
-
 def resolve_brain_call_options(
     brain: Any,
     tier_override: str | None = None,
 ) -> tuple[str, bool | None, bool | None]:
-    """Löst `(tier, allow_paid, use_maps)` gemäß AppBrainPolicy & optionalem Job-Override auf.
+    """Löst `(tier, allow_paid, use_maps)` gemäß `AppBrainPolicy` & optionalem Job-Override auf.
 
     - Bei `tier_override == "auto"` wird `("auto", None, None)` geliefert, sodass `ai_brain`
       die gespeicherte `AppBrainPolicy` (inkl. `llm_tier`, `search_tier`, `maps_mode`, `allow_paid`) anwendet.
-    - Bei explizitem Override (`fast`/`standard`/`deep`) wird weiterhin `brain.get_app_policy().allow_paid`
-      (Fail-Safe: `False`) und `policy.resolved_use_maps` respektiert.
+    - Bei explizitem Override (`fast`/`standard`/`deep`) werden `allow_paid` (Fail-Safe: `False`)
+      und `resolved_use_maps` der globalen App-Policy respektiert.
     """
     normalized = normalize_brain_tier(tier_override)
     if normalized == "auto":
@@ -90,7 +79,7 @@ def resolve_brain_call_options(
 
 
 def convert_brain_citations(raw_citations: Sequence[Any]) -> list[SourceCitation]:
-    """Konvertiert `BrainCitation`-Einträge SSRF-/XSS-sicher und dedupliziert in `SourceCitation`."""
+    """Konvertiert `BrainCitation`-Einträge XSS-sicher und dedupliziert in `SourceCitation`."""
     citations: list[SourceCitation] = []
     seen_urls: set[str] = set()
     for item in raw_citations or ():
@@ -105,11 +94,22 @@ def convert_brain_citations(raw_citations: Sequence[Any]) -> list[SourceCitation
     return citations
 
 
-def is_brain_ssrf_error(exc: BaseException) -> bool:
-    """Erkennt eine `BrainSSRFError`-Blockade aus `ai_brain` sicher ohne harte Import-Abhängigkeit."""
-    try:
-        from ai_brain.exceptions import BrainSSRFError
+def is_quota_error(exc: Exception) -> bool:
+    """Erkennt spezifische Quota-/Rate-Limit-Meldungen (HTTP 429 / too_many_requests)."""
+    msg = str(exc).lower()
+    return any(keyword in msg for keyword in _QUOTA_KEYWORDS)
 
-        return isinstance(exc, BrainSSRFError)
-    except ImportError:
-        return type(exc).__name__ == "BrainSSRFError"
+
+def sleep_with_cancel_check(
+    duration_seconds: float,
+    cancel_check: Callable[[], None] | None = None,
+) -> None:
+    """Wartet unterbrechbar in kurzen Intervallen, damit ein Nutzer-Abbruch sofort greift."""
+    deadline = time.monotonic() + max(0.0, duration_seconds)
+    while True:
+        if cancel_check is not None:
+            cancel_check()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(CANCEL_POLL_SLICE_SECONDS, remaining))

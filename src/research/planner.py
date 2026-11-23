@@ -10,7 +10,7 @@ from src.config.domain_loader import load_default_domain_config, render_prompt_t
 from src.domain.domain_config import DomainConfig
 from src.domain.exceptions import JobCancelledError, ResearchBotError
 from src.domain.models import DepthProfile, ResearchJob, ResearchPlan, SubTopicPlan
-from src.research.gemini_client import ResearchLLMGateway
+from src.research.brain_gateway import ResearchLLMGateway
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ def resolve_max_subtopics(
     _fmt_key, fmt_preset = domain_config.resolve_effective_format(
         job.topic,
         job.focus_instructions,
-        getattr(job, "report_format", "compact"),
+        job.report_format,
     )
     if fmt_preset.max_subtopics_cap > 0:
         return max(1, min(profile.subtopic_count, fmt_preset.max_subtopics_cap))
@@ -59,9 +59,9 @@ def resolve_min_subtopics(
     _fmt_key, fmt_preset = domain_config.resolve_effective_format(
         job.topic,
         job.focus_instructions,
-        getattr(job, "report_format", "compact"),
+        job.report_format,
     )
-    if fmt_preset.max_subtopics_cap > 0 or profile.single_pass or max_subtopics <= 3:
+    if fmt_preset.max_subtopics_cap > 0 or max_subtopics <= 3:
         return 1
     return max(2, min(max_subtopics, round(max_subtopics * 0.75)))
 
@@ -71,7 +71,7 @@ def _build_deterministic_fallback_plan(
     max_subtopics: int,
     domain_config: DomainConfig,
 ) -> ResearchPlan:
-    """Erstellt bei erschöpftem KI-Kontingent einen schlanken Notfall-Plan aus der Konfiguration."""
+    """Erstellt bei nicht erreichbarem Planer einen schlanken Notfall-Plan aus der Konfiguration."""
     topic = job.topic.strip()
     is_de = job.language.lower() == "de"
     templates = (
@@ -111,7 +111,7 @@ def create_research_plan(
     _fmt_key, fmt_preset = cfg.resolve_effective_format(
         job.topic,
         job.focus_instructions,
-        getattr(job, "report_format", "compact"),
+        job.report_format,
     )
     max_subtopics = resolve_max_subtopics(job, profile, cfg)
     min_subtopics = resolve_min_subtopics(job, profile, cfg, max_subtopics)
@@ -151,7 +151,6 @@ def create_research_plan(
             prompt=prompt,
             system_instruction=system_instruction,
             schema_cls=_DraftResearchPlan,
-            prefer_deep=profile.prefer_deep_model,
         )
     except JobCancelledError:
         raise

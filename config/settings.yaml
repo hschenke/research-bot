@@ -1,46 +1,16 @@
-# Zentrale Fachlogik-, KI-Prompt- und Anwendungskonfiguration für Research-Bot.
-# Alle Werte in dieser Datei dienen als transparente Standardbasis und sind
-# vollständig in der Web-App unter "🎛️ Rules" sichtbar und editierbar.
+# Zentrale Fachlogik-, Prompt- und Anwendungskonfiguration für Research-Bot (100 % AI-Brain, Single-Pass).
+# Alle Werte dienen als transparente Standardbasis und sind in der Web-App unter "🎛️ Rules" editierbar.
 
 default_language: "de"
 default_depth: "standard"
 default_report_format: "compact"
-default_model: "gemini-3.5-flash-lite"
-available_models:
-  - "gemini-3.5-flash-lite"
-  - "gemini-3.1-flash-lite"
-  - "gemini-2.5-flash"
-  - "gemini-2.5-flash-lite"
-  - "gemini-2.0-flash"
-
-model_routing:
-  planning_model: "gemini-3.5-flash-lite"
-  research_primary_model: "gemini-3.5-flash-lite"
-  research_fallback_model: "gemini-3.1-flash-lite"
-  synthesizer_model: "gemini-3.5-flash-lite"
-  max_rpm: 12
-  min_call_interval_seconds: 4.5
-  single_pass_research: false
-  enable_google_search: true
-  enable_duckduckgo_search: true
-  enable_reddit_search: true
-  enable_hackernews_search: true
-  enable_wikipedia_search: true
-  enable_arxiv_search: false
-  enable_jina_reader: true
-  enable_browserbase: false
-  enable_cross_verification: true
-
-enable_deep_research_agent: true
 max_concurrent_local_jobs: 4
 stale_job_timeout_minutes: 5
 
 limits:
   max_search_queries_per_subtopic: 3
-  max_open_questions_per_followup: 2
-  max_chars_per_scraped_page: 3500
-  max_finding_chars_in_synthesis: 1800
-  max_baseline_chars_in_context: 2200
+  max_finding_chars_in_synthesis: 2400
+  max_baseline_chars_in_context: 2800
   max_takeaways_count: 5
 
 style:
@@ -112,40 +82,28 @@ depth_profiles:
     subtopic_count: 3
     target_word_range: "150–300 Wörter"
     max_subtopic_bullets: 4
-    max_urls_per_subtopic: 0
-    followup_rounds: 0
     parallel_subtopics: 3
-    single_pass: true
-    use_deep_research_agent: false
-    deep_agent_name: ""
-    prefer_deep_model: false
-    inter_step_pause_seconds: 0.0
+    enable_deep_baseline: false
+    enable_deep_verification: false
+    deep_detail_mode: false
   standard:
     label: "🔎 Standard"
-    subtopic_count: 6
-    target_word_range: "350–650 Wörter"
+    subtopic_count: 5
+    target_word_range: "400–700 Wörter"
     max_subtopic_bullets: 6
-    max_urls_per_subtopic: 2
-    followup_rounds: 1
-    parallel_subtopics: 2
-    single_pass: false
-    use_deep_research_agent: false
-    deep_agent_name: ""
-    prefer_deep_model: false
-    inter_step_pause_seconds: 0.5
+    parallel_subtopics: 3
+    enable_deep_baseline: false
+    enable_deep_verification: false
+    deep_detail_mode: false
   deep:
     label: "🧠 Deep"
-    subtopic_count: 10
-    target_word_range: "800–1.500 Wörter"
+    subtopic_count: 8
+    target_word_range: "900–1.600 Wörter"
     max_subtopic_bullets: 8
-    max_urls_per_subtopic: 5
-    followup_rounds: 2
-    parallel_subtopics: 2
-    single_pass: false
-    use_deep_research_agent: true
-    deep_agent_name: "deep-research-preview-04-2026"
-    prefer_deep_model: true
-    inter_step_pause_seconds: 1.5
+    parallel_subtopics: 3
+    enable_deep_baseline: true
+    enable_deep_verification: true
+    deep_detail_mode: true
 
 prompts:
   planner_system_prompt: |-
@@ -160,20 +118,26 @@ prompts:
     Gewünschtes Berichtsformat ({format_label}):
     {format_instructions}
 
-    Recherche-Aufwand / Tiefe: {depth_label}
+    Recherche-Tiefe: {depth_label}
     Plane {min_subtopics} bis maximal {max_subtopics} klar abgegrenzte, überschneidungsfreie Teilthemen (`subtopics`), passend zur gewählten Recherche-Tiefe ({depth_label}).
-    Bei expliziten Kurzlisten-Wünschen beschränke dich auf maximal {max_subtopics} Teilthemen; nutze bei höherer Tiefe die vorgesehene Bandbreite für detaillierte Teilaspekte, Quellenvergleiche und Gegenprüfung.
-    Formuliere pro Teilthema eine konkrete Leitfrage sowie bis zu {max_search_queries} präzise Suchanfragen.
-  deep_baseline_prompt: |-
-    Recherchiere aktuelle Kernfakten, Zahlen und Primärquellen zum Thema: {topic}
-    {focus_block}
-    Fasse die Ergebnisse knapp, strukturiert und ohne Fülltext zusammen.
-  deep_baseline_fallback_system_prompt: |-
-    Führe eine kompakte, faktenbasierte Vorabrecherche mit verifizierten Web-Quellen ohne Fülltext durch.
-  investigator_quick_system_prompt: |-
-    Du bist ein schneller Fakten-Analyst. Antworte extrem prägnant auf {language} mit aktuellen Web-Quellen ohne jeglichen Fülltext.
+    Bei expliziten Kurzlisten-Wünschen beschränke dich auf maximal {max_subtopics} Teilthemen; nutze bei höherer Tiefe die Bandbreite für konkrete Detailaspekte, Kennzahlen, Vergleiche und Risiken.
+    Formuliere pro Teilthema eine konkrete Leitfrage sowie bis zu {max_search_queries} präzise Web-Suchbegriffe.
+  deep_baseline_system_prompt: |-
+    Du bist ein erfahrener Deep-Research-Analyst. Antworte auf {language}, extrem faktenreich, strukturiert und ohne Fülltext.
+    Stütze jede Kernaussage auf konkrete Zahlen, Jahreszahlen und direkt verlinkte Primärquellen `[Quellentitel](URL)`.
     {style_rules}
-  investigator_quick_user_prompt: |-
+  deep_baseline_prompt: |-
+    Gesamtthema: {topic}
+    {focus_block}
+    Erstelle eine kompakte, faktenstarke Voranalyse (Baseline):
+    - Aktueller Stand, Schlüsselkennzahlen und relevante Benchmarks.
+    - Wichtigste Optionen, Akteure oder Standards im direkten Vergleich.
+    - Bekannte Kontroversen, Grenzen, Risiken oder offene Fragen.
+  investigator_system_prompt: |-
+    Du bist ein schneller, faktenorientierter Research-Analyst. Antworte extrem prägnant auf {language} ohne jeglichen Fülltext.
+    Nutze ausschließlich belastbare Informationen aus den abgerufenen Quellen und verlinke jede Aussage direkt als `[Quellentitel](URL)`.
+    {style_rules}
+  investigator_user_prompt: |-
     Gesamtthema: {topic}
     {focus_block}
     Teilgebiet {subtopic_index}: {subtopic_title}
@@ -182,39 +146,34 @@ prompts:
 
     Liefere maximal {max_subtopic_bullets} knackige Fakten-Stichpunkte mit konkreten Zahlen/Namen und direkt verlinkten Quellen `[Quellentitel](URL)`. Kein Einleitungstext, kein Fazit.
   investigator_deep_system_prompt: |-
-    Du bist ein präziser Fakten-Analyst. Antworte auf {language}. Nutze Web-Suche aktiv, vermeide Spekulationen und belege Aussagen knapp mit konkreten Quellen.
+    Du bist ein gründlicher Deep-Research-Analyst. Antworte auf {language} hochverdichtet, analytisch und ohne Prosa-Ballast.
+    Belege jede Zahl, jeden Vergleich und jede Einordnung direkt mit Primärquellen `[Quellentitel](URL)` und benenne ausdrücklich Grenzen, Ausnahmen oder Zielkonflikte.
+    {style_rules}
   investigator_deep_user_prompt: |-
     Gesamtthema: {topic}
     {focus_block}
-    Teilthema {subtopic_index}: {subtopic_title}
+    Teilgebiet {subtopic_index}: {subtopic_title}
     Leitfrage: {guiding_question}
-    Empfohlene Suchbegriffe: {search_queries}
+    Suchfokus: {search_queries}
 
-    Recherchiere aktuelle Fakten, konkrete Zahlen und Primärquellen im Web. Liefere bis zu {max_subtopic_bullets} dichte Fakten-Stichpunkte inklusive Quell-URLs ohne Prosa-Ballast.
-  investigator_consolidation_system_prompt: |-
-    Antworte präzise, kompakt und faktenbasiert auf {language} ohne Füllsätze.
-    {style_rules}
-  investigator_consolidation_user_prompt: |-
-    Thema: {topic}
-    {focus_block}
-    Teilgebiet: {subtopic_title}
-    Leitfrage: {guiding_question}
-    {baseline_section}
-    Gesammelte Web-Recherche-Notizen:
-    {evidence_notes}
-
-    Extrahierte Volltexte von Primärseiten:
-    {scraped_pages}
-
-    Verdichte die wichtigsten Erkenntnisse in maximal {max_subtopic_bullets} prägnante Stichpunkte (ggf. mit 1–2 Sätzen Einordnung) inklusive verlinkter Quellen `[Quellentitel](URL)`. Keine Redundanz, keine Floskeln.
-    {followup_guidance}
-  investigator_followup_user_prompt: |-
+    Liefere bis zu {max_subtopic_bullets} dichte Analyse-Stichpunkte mit:
+    - Konkreten Messwerten, Preisen, Zeiträumen oder Benchmarks (inkl. Einheit & Jahr).
+    - Direktem Vergleich zentraler Optionen/Ansätze sowie konkreten Vor-/Nachteilen oder Risiken.
+    - Direkten Inline-Quellenlinks `[Quellentitel](URL)` aus den abgerufenen Quellen.
+    Kein Einleitungstext, kein generisches Fazit.
+  deep_verification_system_prompt: |-
+    Du bist ein kritischer Fact-Checker & Red-Team-Analyst. Antworte auf {language}, extrem prägnant und belegt mit `[Quellentitel](URL)`.
+    Wiederhole NICHT bereits bekannte Fakten – liefere nur echte Korrekturen, fehlende Kennzahlen, Gegenpositionen oder Praxishürden.
+  deep_verification_user_prompt: |-
     Gesamtthema: {topic}
     {focus_block}
-    Teilgebiet: {subtopic_title}
-    Schließe gezielt und knapp folgende offene Fragen (Nachrecherche):
-    {open_questions}
-    Liefere nur belastbare Fakten und konkrete URLs in Stichpunkten.
+    Bisher gesammelte Kernfakten aus den Teilgebieten:
+    {findings_summary}
+
+    Prüfe kritisch gegen die abgerufenen Web-Quellen und liefere maximal 6 prägnante Zusatzpunkte zu:
+    1. Widersprüchen, veralteten Zahlen oder häufigen Missverständnissen.
+    2. Wichtigen fehlenden Kennzahlen, versteckten Kosten oder Praxisrisiken.
+    3. Substantiellen Gegenpositionen oder Einschränkungen mit direktem Quellenlink `[Quellentitel](URL)`.
   synthesizer_system_prompt: |-
     Du bist ein präziser Chef-Redakteur für kompakte, entscheidungsorientierte Briefings. Schreibe auf {language}.
     Halte dich strikt an diese Redaktions- und Formatregeln:
@@ -249,7 +208,7 @@ fallback_plan_templates:
       search_queries:
         - "{topic} Vergleich Empfehlung"
         - "{topic} Kriterien Daten"
-    - title: "Praxishinweise & Besonderheiten"
+    - title: "Praxishinweise & Risiken"
       guiding_question: "Welche wichtigen Rahmenbedingungen oder Fallstricke sind bei {topic} zu beachten?"
       search_queries:
         - "{topic} Tipps Hinweise"

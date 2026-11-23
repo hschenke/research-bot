@@ -1,12 +1,11 @@
-"""Extraktion und Aufbereitung von Zitaten, Kandidaten-URLs und Stichpunkten aus Web-Evidenz."""
+"""Extraktion und Aufbereitung von Zitaten, URLs und Stichpunkten aus Single-Pass-Evidenz."""
 
 from __future__ import annotations
 
 import re
 
 from src.domain.models import SourceCitation
-from src.research.gemini_client import GroundedGeneration
-from src.research.web_fetcher import FetchedWebPage
+from src.research.brain_gateway import GroundedGeneration
 from src.security.sanitization import sanitize_display_url
 
 _INLINE_URL_PATTERN = re.compile(r"https?://[^\s\)\]>\"']+")
@@ -60,7 +59,7 @@ def extract_bullet_facts(
         match = _BULLET_LINE_PATTERN.match(line)
         if match:
             cleaned = match.group(1).strip()
-            if 12 <= len(cleaned) <= 300:
+            if 12 <= len(cleaned) <= 320:
                 facts.append(cleaned)
         if len(facts) >= max_facts:
             break
@@ -68,16 +67,3 @@ def extract_bullet_facts(
         return facts
     first_para = next((p.strip() for p in markdown_text.splitlines() if len(p.strip()) > 25), "")
     return [first_para[:240]] if first_para else [fallback_title]
-
-
-def format_scraped_pages(
-    pages: list[FetchedWebPage],
-    max_chars_per_page: int = 3500,
-) -> str:
-    """Bereitet extrahierte Volltexte geladener Webseiten für die Tiefenanalyse auf."""
-    if not pages:
-        return "Keine zusätzlichen Volltext-Seiten geladen."
-    return "\n\n".join(
-        f"### Volltext-Quelle: {page.title or page.url}\nURL: {page.url}\nAuszug:\n{page.text_content[:max_chars_per_page]}"
-        for page in pages
-    )

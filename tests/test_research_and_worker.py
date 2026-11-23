@@ -1,4 +1,4 @@
-"""Tests für Research-Orchestrator (inkl. Resume & Abbruch), WebFetcher, E-Mail & Worker-Dispatch."""
+"""Tests für Single-Pass-Orchestrator (Resume, Abbruch), Briefing, Quellenprüfung, E-Mail & Worker."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ from unittest.mock import MagicMock
 
 import pytest
 from pydantic import BaseModel
+from src.config.domain_loader import load_default_domain_config
 from src.config.settings import AppSettings
 from src.domain.enums import JobStatus, ResearchDepth, WorkerMode
-from src.domain.exceptions import LLMProviderError, SSRFBlockedError
+from src.domain.exceptions import LLMProviderError
 from src.domain.models import (
     ResearchJob,
     ResearchPlan,
@@ -26,13 +27,13 @@ from src.notifications.email_renderer import (
     render_report_email_html,
 )
 from src.notifications.notifier import mask_email_for_log
-from src.research.gemini_client import (
-    GeminiInteractionsGateway,
-    GroundedGeneration,
-    fetch_available_gemini_models,
-)
+from src.research.brain_gateway import GroundedGeneration
 from src.research.orchestrator import ResearchOrchestrator
-from src.research.web_fetcher import SafeWebFetcher, extract_clean_text_from_html
+from src.research.report_formatter import assemble_report_markdown, build_research_briefing_block
+from src.research.result_verifier import (
+    analyze_source_diversity,
+    build_verification_markdown_section,
+)
 from src.storage.executor import SqliteExecutor
 from src.storage.repository import SqlResearchRepository
 from src.worker.dispatcher import JobDispatcher, resolve_effective_worker_mode
@@ -54,9 +55,8 @@ class FakeLLMGateway:
         prompt: str,
         system_instruction: str,
         schema_cls: type[ModelT],
-        prefer_deep: bool = False,
     ) -> ModelT:
-        _ = (prompt, system_instruction, prefer_deep)
+        _ = (prompt, system_instruction)
         self.structured_calls += 1
         if self._hook:
             self._hook()
@@ -86,20 +86,12 @@ class FakeLLMGateway:
                     ],
                 }
             )
-        if "analysis_markdown" in fields:
-            return schema_cls.model_validate(
-                {
-                    "analysis_markdown": "Sulfid-Elektrolyte erreichen 450 Wh/kg ([Studie](https://example.com/study)).",
-                    "key_facts": ["Energiedichte 450 Wh/kg"],
-                    "open_questions": [],
-                }
-            )
         return schema_cls.model_validate(
             {
                 "report_title": "Gesamtdossier Festkörperbatterien",
                 "executive_summary": "Festkörperzellen stehen vor dem industriellen Hochlauf.",
                 "key_takeaways": ["450 Wh/kg erreicht", "Pilotlinien ab 2027"],
-                "synthesis_conclusion": "Hohes Potenzial für Premium-EVs.",
+                "body_markdown": "",
             }
         )
 
@@ -107,32 +99,14 @@ class FakeLLMGateway:
         self,
         prompt: str,
         system_instruction: str,
-        use_url_context: bool = True,
-        prefer_deep: bool = False,
     ) -> GroundedGeneration:
-        _ = (prompt, system_instruction, use_url_context, prefer_deep)
+        _ = (prompt, system_instruction)
         self.grounded_calls += 1
         if self._hook:
             self._hook()
         return GroundedGeneration(
-            text="Gefundene Fakten aus dem Web.",
+            text="- Gefundene Fakten aus dem Web mit [Studie](https://example.com/study).",
             citations=[SourceCitation(url="https://example.com/study", title="Battery Paper")],
-            model_used="gemini-3.5-flash-lite",
-        )
-
-    def run_deep_research_agent(
-        self,
-        prompt: str,
-        agent_name: str,
-        on_poll_tick: Callable[[], None] | None = None,
-    ) -> GroundedGeneration:
-        _ = prompt
-        if on_poll_tick:
-            on_poll_tick()
-        return GroundedGeneration(
-            text="Deep Baseline Überblick.",
-            citations=[SourceCitation(url="https://example.com/deep", title="Deep Source")],
-            model_used=agent_name,
         )
 
 
@@ -146,20 +120,13 @@ class FakeNotifier:
         return True
 
 
-def _make_stub_fetcher() -> SafeWebFetcher:
-    fetcher = SafeWebFetcher(dns_resolver=lambda _h, _p: ["93.184.216.34"])
-    fetcher.fetch_many_tolerant = MagicMock(return_value=[])  # type: ignore[method-assign]
-    return fetcher
-
-
 class TestOrchestratorAndCheckpoints:
     def test_full_pipeline_persists_report_and_triggers_email(self) -> None:
         repo = SqlResearchRepository(SqliteExecutor(":memory:"))
         repo.initialize_schema()
-        settings = AppSettings(gemini_api_key="test_key", email_to="empfaenger@domain.de")
+        settings = AppSettings(email_to="empfaenger@domain.de")
         llm = FakeLLMGateway()
         notifier = FakeNotifier()
-        fetcher = _make_stub_fetcher()
 
         job = repo.create_job(
             ResearchRequest(
@@ -168,7 +135,7 @@ class TestOrchestratorAndCheckpoints:
                 notify_email="empfaenger@domain.de",
             )
         )
-        orchestrator = ResearchOrchestrator(settings, repo, llm, fetcher, notifier)
+        orchestrator = ResearchOrchestrator(settings, repo, llm, notifier)
         report = orchestrator.execute_job(job.id, worker_id="test-worker")
 
         assert report is not None
@@ -180,20 +147,14 @@ class TestOrchestratorAndCheckpoints:
         assert final_job is not None
         assert final_job.status == JobStatus.COMPLETED
         assert final_job.email_sent is True
-        fetcher.close()
         repo.close()
 
     def test_resumes_from_checkpoint_skipping_completed_subtopics(self) -> None:
         repo = SqlResearchRepository(SqliteExecutor(":memory:"))
         repo.initialize_schema()
-        settings = AppSettings(gemini_api_key="test_key")
         llm = FakeLLMGateway()
-        fetcher = _make_stub_fetcher()
 
-        job = repo.create_job(
-            ResearchRequest(topic="Marathon Thema", depth=ResearchDepth.QUICK)
-        )
-        # Simuliere einen nach Teilthema 2 von 3 abgebrochenen >1h Lauf
+        job = repo.create_job(ResearchRequest(topic="Marathon Thema", depth=ResearchDepth.QUICK))
         plan = ResearchPlan(
             normalized_title="Marathon Plan",
             objective_summary="Drei Schritte",
@@ -212,69 +173,102 @@ class TestOrchestratorAndCheckpoints:
             ],
         )
 
-        orchestrator = ResearchOrchestrator(settings, repo, llm, fetcher)
-        report = orchestrator.execute_job(job.id, worker_id="resume-worker")
-
+        report = ResearchOrchestrator(AppSettings(), repo, llm).execute_job(job.id, worker_id="resume-worker")
         assert report is not None
-        # Nur Teilthema 3 durfte einen neuen Grounded-Web-Search auslösen!
         assert llm.grounded_calls == 1
         assert "## 1. T1" in report.content_markdown
         assert "## 2. T2" in report.content_markdown
         assert "## 3. T3" in report.content_markdown
-        fetcher.close()
         repo.close()
 
     def test_cooperative_cancellation_stops_running_job_cleanly(self) -> None:
         repo = SqlResearchRepository(SqliteExecutor(":memory:"))
         repo.initialize_schema()
-        settings = AppSettings(gemini_api_key="test_key")
         job = repo.create_job(ResearchRequest(topic="Stopp Test", depth=ResearchDepth.QUICK))
 
-        def _trigger_cancel() -> None:
-            repo.request_cancellation(job.id)
-
-        llm = FakeLLMGateway(on_step_hook=_trigger_cancel)
-        fetcher = _make_stub_fetcher()
-        orchestrator = ResearchOrchestrator(settings, repo, llm, fetcher)
-
-        result = orchestrator.execute_job(job.id, worker_id="cancel-worker")
+        llm = FakeLLMGateway(on_step_hook=lambda: repo.request_cancellation(job.id))
+        result = ResearchOrchestrator(AppSettings(), repo, llm).execute_job(job.id, worker_id="cancel-worker")
         assert result is None
         updated = repo.get_job(job.id)
         assert updated is not None
         assert updated.status == JobStatus.CANCELLED
-        fetcher.close()
+        repo.close()
+
+    def test_orchestrator_auto_resumes_from_checkpoint_on_transient_503(self) -> None:
+        repo = SqlResearchRepository(SqliteExecutor(":memory:"))
+        repo.initialize_schema()
+        job = repo.create_job(ResearchRequest(topic="Auto-Resume Badestellen", depth=ResearchDepth.QUICK))
+
+        flaky_state = {"failed_once": False}
+
+        def _flaky_hook() -> None:
+            if llm.grounded_calls == 2 and not flaky_state["failed_once"]:
+                flaky_state["failed_once"] = True
+                raise LLMProviderError("503 service_unavailable high demand")
+
+        llm = FakeLLMGateway(on_step_hook=_flaky_hook)
+        orchestrator = ResearchOrchestrator(AppSettings(), repo, llm)
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("src.research.orchestrator.QUICK_RESUME_COOLDOWN_SECONDS", 0.01)
+            report = orchestrator.execute_job(job.id, worker_id="self-healing-worker")
+
+        assert flaky_state["failed_once"] is True
+        assert report is not None
+        final_job = repo.get_job(job.id)
+        assert final_job is not None
+        assert final_job.status == JobStatus.COMPLETED
         repo.close()
 
 
-class TestWebFetcherAndEmailSecurity:
-    def test_web_fetcher_blocks_redirect_to_internal_metadata_ip(self) -> None:
-        fetcher = SafeWebFetcher(dns_resolver=lambda _h, _p: ["93.184.216.34"])
-        redirect_resp = MagicMock()
-        redirect_resp.status_code = 302
-        redirect_resp.headers = {"Location": "http://169.254.169.254/latest/meta-data/"}
-        redirect_resp.__enter__.return_value = redirect_resp
-        redirect_resp.__exit__.return_value = False
-        fetcher._session.get = MagicMock(return_value=redirect_resp)  # type: ignore[method-assign]
+class TestFormattingVerificationEmailAndWorker:
+    def test_briefing_block_and_source_diversity_verification(self) -> None:
+        cfg = load_default_domain_config()
+        job = ResearchJob(
+            id="job_briefing_test",
+            topic="Top 7 Badeseen in Bayern",
+            focus_instructions="Nur sauberes Wasser & gute Erreichbarkeit mit der Bahn.",
+        )
+        plan = ResearchPlan(
+            normalized_title="Badeseen in Bayern",
+            objective_summary="Recherche zu bayerischen Badeseen.",
+            subtopics=[
+                SubTopicPlan(index=1, title="Wasserqualität", guiding_question="Welche Seen sind sauber?"),
+            ],
+        )
+        citations = [
+            SourceCitation(url="https://docs.python.org/3/library/asyncio.html", title="Python Docs"),
+            SourceCitation(url="https://www.reddit.com/r/Python/123", title="Reddit Discussion"),
+            SourceCitation(url="https://de.wikipedia.org/wiki/Python", title="Wikipedia: Python"),
+        ]
+        summary = analyze_source_diversity(citations)
+        assert summary.total_sources == 3
+        assert summary.distinct_domains_count == 3
+        assert summary.community_sources_count == 1
+        assert summary.academic_sources_count == 1
 
-        with pytest.raises(SSRFBlockedError):
-            fetcher.fetch_page("https://example.com/start")
-        fetcher.close()
+        verif_md = build_verification_markdown_section(citations, language="de")
+        assert "## 🛡️ Quellenprüfung" in verif_md
+        assert "3 unabhängigen Domains" in verif_md
 
-    def test_html_extraction_strips_scripts_and_styles(self) -> None:
-        raw_html = """
-        <html>
-          <head><title>Fachartikel</title><style>.x{color:red}</style></head>
-          <body>
-            <script>stealCookies();</script>
-            <nav>Menü</nav>
-            <article><p>Wichtiger Fakteninhalt zur Kernfusion.</p></article>
-          </body>
-        </html>
-        """
-        title, text = extract_clean_text_from_html(raw_html)
-        assert title == "Fachartikel"
-        assert "stealCookies" not in text
-        assert "Wichtiger Fakteninhalt zur Kernfusion." in text
+        briefing = build_research_briefing_block(job.topic, job.focus_instructions, plan, language="de")
+        assert "Top 7 Badeseen in Bayern" in briefing
+        assert "Eingesetzte Recherche-Tools" not in briefing
+
+        full_md = assemble_report_markdown(
+            report_title="Badeseen in Bayern",
+            body_markdown="Hauptbericht über Seen.",
+            key_takeaways=["Königssee sauber"],
+            plan=plan,
+            findings=[],
+            citations=citations,
+            language="de",
+            cfg=cfg,
+            omit_wrapper_sections=False,
+            job=job,
+        )
+        assert "## 🛡️ Quellenprüfung" in full_md
+        assert "> [!NOTE] **Recherche-Auftrag & Suchkriterien:**" in full_md
 
     def test_email_renderer_escapes_injected_script_tags_and_masks_pii(self) -> None:
         report = ResearchReport(
@@ -298,7 +292,7 @@ class TestWebFetcherAndEmailSecurity:
         assert format_duration_human(4500) == "1 Std. 15 Min."
         assert mask_email_for_log("holger@beispiel.de") == "h***@beispiel.de"
 
-    def test_worker_mode_auto_requires_both_github_and_turso(self) -> None:
+    def test_worker_dispatch_modes_and_github_cancel_validation(self) -> None:
         local_only = AppSettings(
             worker_mode=WorkerMode.AUTO,
             github_token="ghp_valid",
@@ -308,95 +302,6 @@ class TestWebFetcherAndEmailSecurity:
         )
         assert resolve_effective_worker_mode(local_only) == WorkerMode.LOCAL
 
-        cloud_ready = AppSettings(
-            worker_mode=WorkerMode.AUTO,
-            github_token="ghp_valid",
-            github_repo="hschenke/research-bot",
-            turso_url="libsql://research-bot.turso.io",
-            turso_auth_token="ey_valid_token",
-        )
-        assert resolve_effective_worker_mode(cloud_ready) == WorkerMode.GITHUB
-
-    def test_fetch_available_gemini_models_defaults_and_filtering(self) -> None:
-        # Leerer oder Placeholder-Key liefert die freigegebene Standard-Modellliste
-        fallback = fetch_available_gemini_models("")
-        assert fallback == ["gemini-3.5-flash-lite"]
-
-        # Auch mit API-Key wird strikt das Standard-Modell zurückgegeben
-        res = fetch_available_gemini_models("valid_test_key_123")
-        assert res == ["gemini-3.5-flash-lite"]
-
-    def test_gateway_with_preferred_model_reorders_chain(self) -> None:
-        settings = AppSettings(gemini_api_key="valid_test_key")
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("google.genai.Client", lambda api_key: MagicMock())
-            gw = GeminiInteractionsGateway(settings)
-            assert "gemini-3.5-flash-lite" in gw._fast_chain
-
-            custom_gw = gw.with_preferred_model("gemini-3.1-flash-lite")
-            assert custom_gw._fast_chain[0] == "gemini-3.1-flash-lite"
-
-    def test_gateway_retries_transient_503_on_primary_model_and_skips_url_context_without_urls(
-        self,
-    ) -> None:
-        settings = AppSettings(gemini_api_key="valid_test_key")
-        mock_client = MagicMock()
-        ok_interaction = MagicMock()
-        ok_interaction.output_text = "Fundierte Fakten zu Klimazonen.\n- Fakt A: Tropen sind ganzjährig warm."
-        ok_interaction.steps = []
-
-        # Erster Versuch liefert 503 High Demand, zweiter Versuch auf demselben Modell klappt!
-        mock_client.interactions.create.side_effect = [
-            RuntimeError("Error code: 503 - currently experiencing high demand"),
-            ok_interaction,
-        ]
-
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("src.research.gemini_client.compute_backoff_seconds", lambda _a: 0.01)
-            gw = GeminiInteractionsGateway(settings, shared_client=mock_client)
-            res = gw.generate_grounded(
-                prompt="Untersuche Klimazonen der Erde",
-                system_instruction="Antworte präzise.",
-                use_url_context=True,
-                prefer_deep=False,
-            )
-
-        assert res.model_used == "gemini-3.5-flash-lite"
-        assert mock_client.interactions.create.call_count == 2
-        sent_tools = mock_client.interactions.create.call_args.kwargs["tools"]
-        assert sent_tools == [{"type": "google_search"}]
-
-    def test_orchestrator_auto_resumes_from_checkpoint_on_transient_503(self) -> None:
-        repo = SqlResearchRepository(SqliteExecutor(":memory:"))
-        repo.initialize_schema()
-        settings = AppSettings(gemini_api_key="test_key")
-        job = repo.create_job(ResearchRequest(topic="Auto-Resume Badestellen", depth=ResearchDepth.QUICK))
-
-        flaky_state = {"failed_once": False}
-
-        def _flaky_hook() -> None:
-            # Lasse Planung durch, aber wirf beim ersten Grounded-Aufruf einmalig 503
-            if llm.grounded_calls == 2 and not flaky_state["failed_once"]:
-                flaky_state["failed_once"] = True
-                raise LLMProviderError("503 service_unavailable high demand")
-
-        llm = FakeLLMGateway(on_step_hook=_flaky_hook)
-        fetcher = _make_stub_fetcher()
-        orchestrator = ResearchOrchestrator(settings, repo, llm, fetcher)
-
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("src.research.orchestrator.AUTO_RESUME_COOLDOWN_SECONDS", 0.01)
-            report = orchestrator.execute_job(job.id, worker_id="self-healing-worker")
-
-        assert flaky_state["failed_once"] is True
-        assert report is not None
-        final_job = repo.get_job(job.id)
-        assert final_job is not None
-        assert final_job.status == JobStatus.COMPLETED
-        fetcher.close()
-        repo.close()
-
-    def test_quick_depth_uses_local_turbo_worker_and_github_cancel_validates_run_id(self) -> None:
         cloud_settings = AppSettings(
             worker_mode=WorkerMode.AUTO,
             github_token="ghp_valid",
@@ -404,6 +309,8 @@ class TestWebFetcherAndEmailSecurity:
             turso_url="libsql://research-bot.turso.io",
             turso_auth_token="ey_valid_token",
         )
+        assert resolve_effective_worker_mode(cloud_settings) == WorkerMode.GITHUB
+
         dispatcher = JobDispatcher(cloud_settings)
         mock_runner = MagicMock()
         with pytest.MonkeyPatch.context() as mp:
@@ -421,5 +328,4 @@ class TestWebFetcherAndEmailSecurity:
             post_mock = MagicMock(return_value=ok_resp)
             mp.setattr("requests.post", post_mock)
             assert gh.cancel_workflow_for_worker("gh-run-12345678") is True
-            called_url = post_mock.call_args.args[0]
-            assert called_url.endswith("/actions/runs/12345678/cancel")
+            assert post_mock.call_args.args[0].endswith("/actions/runs/12345678/cancel")

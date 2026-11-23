@@ -8,16 +8,15 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from src.config.settings import AppSettings
 from src.notifications.notifier import EmailNotifier
-from src.research.gemini_client import create_research_gateway
+from src.research.brain_gateway import create_research_gateway
 from src.research.orchestrator import ResearchOrchestrator
-from src.research.web_fetcher import SafeWebFetcher
 from src.storage.factory import create_repository
 
 logger = logging.getLogger(__name__)
 
 
 class LocalBackgroundRunner:
-    """Führt Recherche-Jobs nicht-blockierend aus und unterstützt sofortige Abbruch-Events."""
+    """Führt Recherche-Jobs nicht-blockierend über AI-Brain aus und unterstützt sofortige Abbruch-Events."""
 
     def __init__(self, settings: AppSettings) -> None:
         self._settings = settings
@@ -71,24 +70,14 @@ class LocalBackgroundRunner:
             return
 
         repo = create_repository(self._settings, initialize=False)
-        domain_cfg = repo.get_domain_config()
-        routing = domain_cfg.model_routing if domain_cfg else None
         gateway = None
-        fetcher = None
         try:
-            gateway = create_research_gateway(self._settings)
-            fetcher = SafeWebFetcher(
-                settings=self._settings,
-                enable_jina_reader=routing.enable_jina_reader if routing else True,
-                enable_browserbase=routing.enable_browserbase if routing else False,
-                brain=getattr(gateway, "brain", None),
-            )
+            gateway = create_research_gateway()
             notifier = EmailNotifier(self._settings)
             orchestrator = ResearchOrchestrator(
                 settings=self._settings,
                 repository=repo,
                 llm_gateway=gateway,
-                web_fetcher=fetcher,
                 notifier=notifier,
                 external_cancel_event=cancel_event,
             )
@@ -98,9 +87,7 @@ class LocalBackgroundRunner:
                 logger.exception("Lokaler Worker konnte Job '%s' nicht starten", job_id)
                 repo.mark_job_failed(job_id, str(exc))
         finally:
-            if fetcher is not None:
-                fetcher.close()
-            if gateway is not None and hasattr(gateway, "close"):
+            if gateway is not None:
                 gateway.close()
             repo.close()
             with self._lock:

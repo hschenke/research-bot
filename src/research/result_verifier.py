@@ -1,19 +1,16 @@
-"""Ergebnis-Prüfung und Faktenabgleich über unabhängige Quellentypen (Cross-Source Verification)."""
+"""Kompakte Quellen- und Domain-Diversitätsprüfung für Recherche-Berichte."""
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
-from src.domain.models import SourceCitation, SubTopicFinding
-
-logger = logging.getLogger(__name__)
+from src.domain.models import SourceCitation
 
 
 @dataclass(frozen=True)
 class SourceVerificationSummary:
-    """Metadaten über Bandbreite, Quellendiversität und Validierung der Recherche."""
+    """Metadaten über Bandbreite und Quellendiversität eines Berichts."""
 
     total_sources: int
     web_sources_count: int
@@ -24,7 +21,7 @@ class SourceVerificationSummary:
 
 
 def analyze_source_diversity(citations: list[SourceCitation]) -> SourceVerificationSummary:
-    """Klassifiziert alle Quellen nach Web, Community (Reddit/HN) und Fach/Wiki."""
+    """Klassifiziert extrahierte Quellen nach Web, Community und Enzyklopädie/Forschung."""
     web_cnt = 0
     comm_cnt = 0
     acad_cnt = 0
@@ -32,8 +29,7 @@ def analyze_source_diversity(citations: list[SourceCitation]) -> SourceVerificat
     platforms: set[str] = set()
 
     for cite in citations:
-        parsed = urlparse(cite.url)
-        domain = parsed.netloc.lower()
+        domain = urlparse(cite.url).netloc.lower()
         if domain.startswith("www."):
             domain = domain[4:]
         if domain:
@@ -56,7 +52,7 @@ def analyze_source_diversity(citations: list[SourceCitation]) -> SourceVerificat
             platforms.add("arXiv")
         else:
             web_cnt += 1
-            platforms.add("Web (Live)")
+            platforms.add("Web")
 
     return SourceVerificationSummary(
         total_sources=len(citations),
@@ -70,47 +66,33 @@ def analyze_source_diversity(citations: list[SourceCitation]) -> SourceVerificat
 
 def build_verification_markdown_section(
     citations: list[SourceCitation],
-    findings: list[SubTopicFinding],
     language: str = "de",
 ) -> str:
-    """Erstellt einen transparenten Abschnitt für die Ergebnisprüfung im Markdown-Bericht."""
-    if not citations:
+    """Erstellt einen kompakten Quellenprüfungs-Abschnitt ab mindestens 2 Quellen."""
+    if len(citations) < 2:
         return ""
 
     summary = analyze_source_diversity(citations)
-    if summary.total_sources <= 1:
-        return ""
+    breakdown_parts: list[str] = []
+    if summary.web_sources_count:
+        breakdown_parts.append(f"{summary.web_sources_count}× Web")
+    if summary.community_sources_count:
+        breakdown_parts.append(f"{summary.community_sources_count}× Community")
+    if summary.academic_sources_count:
+        lbl = "Forschung/Wiki" if language == "de" else "Academic/Wiki"
+        breakdown_parts.append(f"{summary.academic_sources_count}× {lbl}")
 
     if language == "de":
-        header = "## 🛡️ Quellenprüfung & Faktenabgleich (Cross-Source-Verification)"
-        intro = (
-            f"Zur Erhöhung der Zuverlässigkeit und Bandbreite wurden die Befunde über **{summary.total_sources} "
-            f"Quellen** aus **{summary.distinct_domains_count} voneinander unabhängigen Domains** verifiziert:"
+        return (
+            "## 🛡️ Quellenprüfung\n\n"
+            f"- **Abdeckung:** {summary.total_sources} Quellen aus **{summary.distinct_domains_count} unabhängigen Domains** "
+            f"({', '.join(breakdown_parts)})\n"
+            f"- **Plattformen:** {', '.join(summary.verified_platforms)}"
         )
-        lines = [header, "", intro, ""]
-        lines.append(f"- **Ausgewertete Plattformen:** {', '.join(summary.verified_platforms)}")
-        lines.append(
-            f"- **Quellendiversität:** {summary.web_sources_count}x Web/Nachrichten · "
-            f"{summary.community_sources_count}x Community- & Praxiserfahrungen (Reddit/HN) · "
-            f"{summary.academic_sources_count}x Enzyklopädische & wissenschaftliche Referenzen"
-        )
-        if summary.community_sources_count > 0:
-            lines.append(
-                "- **Praxis-Validierung:** Diskussionen aus Reddit / Hacker News wurden zur Prüfung "
-                "realer Nutzererfahrungen und möglicher Praxishürden herangezogen."
-            )
-        return "\n".join(lines)
 
-    header = "## 🛡️ Source Verification & Fact Cross-Checking"
-    intro = (
-        f"To maximize verification bandwidth, findings were cross-checked across **{summary.total_sources} "
-        f"sources** from **{summary.distinct_domains_count} independent domains**:"
+    return (
+        "## 🛡️ Source Verification\n\n"
+        f"- **Coverage:** {summary.total_sources} sources across **{summary.distinct_domains_count} independent domains** "
+        f"({', '.join(breakdown_parts)})\n"
+        f"- **Platforms:** {', '.join(summary.verified_platforms)}"
     )
-    lines = [header, "", intro, ""]
-    lines.append(f"- **Evaluated Platforms:** {', '.join(summary.verified_platforms)}")
-    lines.append(
-        f"- **Source Diversity:** {summary.web_sources_count}x Web/News · "
-        f"{summary.community_sources_count}x Community & User Experience (Reddit/HN) · "
-        f"{summary.academic_sources_count}x Encyclopedic & Academic References"
-    )
-    return "\n".join(lines)

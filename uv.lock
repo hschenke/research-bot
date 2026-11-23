@@ -1769,14 +1769,12 @@ wheels = [
 
 [[package]]
 name = "research-bot"
-version = "0.14.0"
+version = "0.15.0"
 source = { editable = "." }
 dependencies = [
-    { name = "beautifulsoup4" },
     { name = "bot-dashboard" },
-    { name = "defusedxml" },
-    { name = "google-genai" },
     { name = "markdown" },
+    { name = "pandas" },
     { name = "pydantic" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
@@ -1793,11 +1791,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "beautifulsoup4", specifier = ">=4.12.3" },
     { name = "bot-dashboard", git = "https://github.com/hschenke/bot-dashboard.git?rev=main" },
-    { name = "defusedxml", specifier = ">=0.7.1" },
-    { name = "google-genai", specifier = ">=2.30.1" },
     { name = "markdown", specifier = ">=3.7" },
+    { name = "pandas", specifier = ">=2.2.0" },
     { name = "pip-audit", marker = "extra == 'dev'", specifier = ">=2.7.3" },
     { name = "pydantic", specifier = ">=2.9.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },

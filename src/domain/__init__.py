@@ -23,10 +23,8 @@ from src.domain.exceptions import (
     NotificationError,
     ResearchBotError,
     SecurityViolationError,
-    SSRFBlockedError,
     StorageConnectionError,
     StorageError,
-    WebFetchError,
 )
 from src.domain.models import (
     DepthProfile,
@@ -62,7 +60,6 @@ __all__ = [
     "ResearchPlan",
     "ResearchReport",
     "ResearchRequest",
-    "SSRFBlockedError",
     "SecurityViolationError",
     "SourceCitation",
     "StorageConnectionError",
@@ -70,6 +67,5 @@ __all__ = [
     "StyleRulesConfig",
     "SubTopicFinding",
     "SubTopicPlan",
-    "WebFetchError",
     "WorkerMode",
 ]

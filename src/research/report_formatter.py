@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from src.config.domain_loader import render_prompt_template
-from src.domain.domain_config import DomainConfig, ModelRoutingConfig
+from src.domain.domain_config import DomainConfig
 from src.domain.models import (
     ResearchJob,
     ResearchPlan,
@@ -121,7 +121,7 @@ def build_fallback_body(
 
 
 def build_execution_warnings_notice(warnings: list[str] | None, language: str) -> str:
-    """Erstellt einen formatierten Markdown-Warnblock für im Lauf aufgetretene API- oder Tool-Fehler."""
+    """Erstellt einen formatierten Markdown-Warnblock für im Lauf aufgetretene AI-Brain-Hinweise."""
     if not warnings:
         return ""
     header = (
@@ -142,9 +142,8 @@ def build_research_briefing_block(
     focus_instructions: str,
     plan: ResearchPlan | None,
     language: str,
-    routing: ModelRoutingConfig | None = None,
 ) -> str:
-    """Erstellt einen transparenten Nachvollziehbarkeits-Block mit Thema, Vorgaben, Tools & Teilthemen."""
+    """Erstellt einen kompakten Nachvollziehbarkeits-Block mit Thema, Vorgaben & Teilthemen."""
     if not topic and (plan is None or not plan.subtopics):
         return ""
     de = language == "de"
@@ -159,23 +158,6 @@ def build_research_briefing_block(
     elif topic:
         none_lbl = "_Keine zusätzlichen Einschränkungen angegeben._" if de else "_No additional constraints specified._"
         lines.append(f"> - **{req_lbl}:** {none_lbl}")
-
-    if routing is not None:
-        tools: list[str] = ["Google Web-Suche"]
-        if getattr(routing, "enable_reddit_search", False):
-            tools.append("Reddit")
-        if getattr(routing, "enable_hackernews_search", False):
-            tools.append("Hacker News")
-        if getattr(routing, "enable_wikipedia_search", False):
-            tools.append("Wikipedia")
-        if getattr(routing, "enable_arxiv_search", False):
-            tools.append("arXiv")
-        if getattr(routing, "enable_browserbase", False):
-            tools.append("🌐 Browserbase (Cloud-Headless aktiv)")
-        elif getattr(routing, "enable_jina_reader", False):
-            tools.append("Jina Reader")
-        tools_lbl = "Eingesetzte Recherche-Tools" if de else "Active Research Tools"
-        lines.append(f"> - **{tools_lbl}:** {', '.join(tools)}")
 
     if plan and plan.subtopics:
         lines.append(f"> - **{'Untersuchte Teilthemen & Leitfragen' if de else 'Investigated Subtopics & Questions'}:**")
@@ -206,13 +188,11 @@ def assemble_report_markdown(
     job: ResearchJob | None = None,
 ) -> str:
     """Setzt Titel, Briefing, Warnungen, synthetisierten Hauptteil, Prüfung und Quellen zusammen."""
-    routing = getattr(cfg, "model_routing", None)
     briefing = build_research_briefing_block(
         topic=job.topic if job else "",
         focus_instructions=job.focus_instructions if job else "",
         plan=plan,
         language=language,
-        routing=routing,
     )
     partial_notice = build_partial_notice(plan, findings, language, cfg)
     warnings_notice = build_execution_warnings_notice(warnings, language)
@@ -242,9 +222,8 @@ def assemble_report_markdown(
     if cleaned_body:
         sections.extend(["", cleaned_body])
 
-    routing = getattr(cfg, "model_routing", None)
-    if routing and routing.enable_cross_verification and not omit_wrapper_sections:
-        verif_section = build_verification_markdown_section(citations, findings, language)
+    if not omit_wrapper_sections:
+        verif_section = build_verification_markdown_section(citations, language)
         if verif_section:
             sections.extend(["", verif_section])
 

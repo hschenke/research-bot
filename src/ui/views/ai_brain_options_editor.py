@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
 
 import streamlit as st
 
@@ -17,6 +16,7 @@ from src.research.brain_client import (
 
 logger = logging.getLogger(__name__)
 
+_SNAPSHOT_CACHE_KEY: str = "_ai_brain_policy_snapshot"
 _TIER_OPTIONS: tuple[str, ...] = ("fast", "standard", "deep")
 _TIER_LABELS: dict[str, str] = {
     "fast": "Fast",
@@ -50,8 +50,8 @@ class _BrainPolicySnapshot:
     error_detail: str = ""
 
 
-def _default_policy_snapshot(*, error_detail: str = "") -> _BrainPolicySnapshot:
-    """Liefert die kostenfreien Research-Bot-Defaults (`Deep`/`Standard`/`Auto`/`Free`)."""
+def _offline_policy_snapshot(*, error_detail: str = "") -> _BrainPolicySnapshot:
+    """Liefert den kostenfreien Standardzustand, solange AI-Brain nicht verbunden ist."""
     llm_tier, search_tier, maps_mode, allow_paid = "deep", "standard", "auto", False
     try:
         from ai_brain import default_app_policy
@@ -62,10 +62,10 @@ def _default_policy_snapshot(*, error_detail: str = "") -> _BrainPolicySnapshot:
         maps_mode = str(default_pol.maps_mode)
         allow_paid = bool(default_pol.allow_paid)
     except Exception as exc:
-        logger.debug("Fallback-Default-Policy verwendet: %s", exc)
+        logger.debug("Default-Policy-Fallback verwendet: %s", exc)
     return _BrainPolicySnapshot(
         is_online=False,
-        backend_name="Fallback",
+        backend_name="Offline",
         llm_tier=llm_tier if llm_tier in _TIER_OPTIONS else "deep",
         search_tier=search_tier if search_tier in _TIER_OPTIONS else "standard",
         maps_mode=maps_mode if maps_mode in _MAPS_OPTIONS else "auto",
@@ -74,19 +74,19 @@ def _default_policy_snapshot(*, error_detail: str = "") -> _BrainPolicySnapshot:
     )
 
 
-def _load_brain_policy_snapshot() -> tuple[_BrainPolicySnapshot, Any | None]:
-    """Verbindet sich bei gesetztem `AI_BRAIN_KEY` und lädt `brain.get_app_policy()`."""
+def _fetch_brain_policy_snapshot() -> _BrainPolicySnapshot:
+    """Verbindet sich bei gesetztem `AI_BRAIN_KEY`, liest `get_app_policy()` und schließt sofort."""
     if not is_ai_brain_configured():
-        return _default_policy_snapshot(), None
+        return _offline_policy_snapshot()
 
-    brain: Any | None = None
+    brain = None
     try:
         brain = connect_ai_brain(caller=BRAIN_CALLER_NAME)
         policy = brain.get_app_policy()
         llm_val = str(getattr(policy.llm_tier, "value", policy.llm_tier)).strip().lower()
         search_val = str(getattr(policy.search_tier, "value", policy.search_tier)).strip().lower()
         maps_val = str(getattr(policy, "maps_mode", "auto")).strip().lower()
-        snapshot = _BrainPolicySnapshot(
+        return _BrainPolicySnapshot(
             is_online=True,
             backend_name=str(getattr(brain, "backend_name", "Turso") or "Turso"),
             llm_tier=llm_val if llm_val in _TIER_OPTIONS else "deep",
@@ -94,16 +94,25 @@ def _load_brain_policy_snapshot() -> tuple[_BrainPolicySnapshot, Any | None]:
             maps_mode=maps_val if maps_val in _MAPS_OPTIONS else "auto",
             allow_paid=bool(getattr(policy, "allow_paid", False)),
         )
-        return snapshot, brain
     except Exception as exc:
-        logger.warning("AI-Brain Optionen nicht erreichbar (%s) – Fallback aktiv.", exc)
+        logger.warning("AI-Brain Optionen nicht erreichbar: %s", exc)
+        return _offline_policy_snapshot(error_detail=str(exc))
+    finally:
         if brain is not None and callable(getattr(brain, "close", None)):
             brain.close()
-        return _default_policy_snapshot(error_detail=str(exc)), None
 
 
-def _persist_policy(
-    brain: Any,
+def _get_cached_snapshot() -> _BrainPolicySnapshot:
+    """Cached den Policy-Status pro Session, damit Rules-Tab-Klicks nicht blockieren."""
+    cached = st.session_state.get(_SNAPSHOT_CACHE_KEY)
+    if isinstance(cached, _BrainPolicySnapshot):
+        return cached
+    loaded = _fetch_brain_policy_snapshot()
+    st.session_state[_SNAPSHOT_CACHE_KEY] = loaded
+    return loaded
+
+
+def _save_policy_remote(
     *,
     llm_tier: str,
     search_tier: str,
@@ -113,98 +122,108 @@ def _persist_policy(
     """Speichert `AppBrainPolicy` zentral in Turso (synchron für UI & GitHub Actions Worker)."""
     from ai_brain import AppBrainPolicy, BrainTier
 
-    updated_policy = AppBrainPolicy(
-        llm_tier=BrainTier(llm_tier),
-        search_tier=BrainTier(search_tier),
-        maps_mode=maps_mode,
-        allow_paid=bool(allow_paid),
-    )
-    brain.set_app_policy(updated_policy)
+    brain = connect_ai_brain(caller=BRAIN_CALLER_NAME)
+    try:
+        updated_policy = AppBrainPolicy(
+            llm_tier=BrainTier(llm_tier),
+            search_tier=BrainTier(search_tier),
+            maps_mode=maps_mode,
+            allow_paid=bool(allow_paid),
+        )
+        brain.set_app_policy(updated_policy)
+    finally:
+        if callable(getattr(brain, "close", None)):
+            brain.close()
 
 
-def _clear_widget_state() -> None:
+def _clear_policy_state() -> None:
+    st.session_state.pop(_SNAPSHOT_CACHE_KEY, None)
     for key in _WIDGET_KEYS:
         st.session_state.pop(key, None)
 
 
 def render_ai_brain_options_tab(role: AuthRole) -> None:
-    """Rendert den Unter-Tab `🧠 AI-Brain Optionen` mit Online/Fallback-Status und Policy-Formular."""
+    """Rendert den Unter-Tab `🧠 AI-Brain Optionen` mit Online/Offline-Status und Policy-Formular."""
     is_admin = role == AuthRole.ADMIN
-    snapshot, brain = _load_brain_policy_snapshot()
-    try:
-        budget_label = "Paid" if snapshot.allow_paid else "Free"
+    snapshot = _get_cached_snapshot()
+
+    budget_label = "Paid" if snapshot.allow_paid else "Free"
+    col_status, col_refresh = st.columns([4.2, 0.8], vertical_alignment="center")
+    with col_status:
         if snapshot.is_online:
             st.caption(
                 f"🟢 **Online** (`{snapshot.backend_name}`) · Budget: **{budget_label}** · Sync: UI & Worker"
             )
         else:
-            st.caption("🟠 **Fallback** · Lokales Gemini-Gateway aktiv")
-            if snapshot.error_detail:
-                st.warning(f"AI-Brain aktuell nicht erreichbar – lokales Fallback aktiv ({snapshot.error_detail}).")
-            else:
-                st.info("Setze `AI_BRAIN_KEY` in `.env`, `st.secrets` oder GitHub Actions Secrets für Online-Sync.")
+            st.caption("🔴 **Offline** · `AI_BRAIN_KEY` erforderlich")
+    with col_refresh:
+        if st.button("🔄", key="btn_refresh_brain_policy", help="Status neu laden", width="stretch"):
+            _clear_policy_state()
+            st.rerun()
 
-        can_edit = is_admin and snapshot.is_online
-        with st.form("form_ai_brain_options", clear_on_submit=False):
-            col_llm, col_search, col_maps = st.columns(3)
-            with col_llm:
-                selected_llm = st.selectbox(
-                    "Standard AI-Tier",
-                    options=list(_TIER_OPTIONS),
-                    index=_TIER_OPTIONS.index(snapshot.llm_tier),
-                    format_func=lambda t: _TIER_LABELS[t],
-                    disabled=not can_edit,
-                    key="ai_brain_llm_tier",
-                )
-            with col_search:
-                selected_search = st.selectbox(
-                    "Standard Websearch-Tier",
-                    options=list(_TIER_OPTIONS),
-                    index=_TIER_OPTIONS.index(snapshot.search_tier),
-                    format_func=lambda t: _TIER_LABELS[t],
-                    disabled=not can_edit,
-                    key="ai_brain_search_tier",
-                )
-            with col_maps:
-                selected_maps = st.selectbox(
-                    "Maps Grounding",
-                    options=list(_MAPS_OPTIONS),
-                    index=_MAPS_OPTIONS.index(snapshot.maps_mode),
-                    format_func=lambda m: _MAPS_LABELS[m],
-                    disabled=not can_edit,
-                    key="ai_brain_maps_mode",
-                )
+    if not snapshot.is_online:
+        if snapshot.error_detail:
+            st.warning(f"AI-Brain aktuell nicht erreichbar ({snapshot.error_detail}).")
+        else:
+            st.info("Setze `AI_BRAIN_KEY` in `.env`, `st.secrets` oder GitHub Actions Secrets.")
 
-            allow_paid = st.checkbox(
-                "💳 Paid-Modelle bei Bedarf erlauben (allow_paid)",
-                value=snapshot.allow_paid,
+    can_edit = is_admin and snapshot.is_online
+    with st.form("form_ai_brain_options", clear_on_submit=False):
+        col_llm, col_search, col_maps = st.columns(3)
+        with col_llm:
+            selected_llm = st.selectbox(
+                "Standard AI-Tier",
+                options=list(_TIER_OPTIONS),
+                index=_TIER_OPTIONS.index(snapshot.llm_tier),
+                format_func=lambda t: _TIER_LABELS[t],
                 disabled=not can_edit,
-                key="ai_brain_allow_paid",
-                help="Standardmäßig AUS (Free-Only, 0 % Kosten). Bei Aktivierung dürfen Paid-Modelle als Fallback laufen.",
+                key="ai_brain_llm_tier",
+            )
+        with col_search:
+            selected_search = st.selectbox(
+                "Standard Websearch-Tier",
+                options=list(_TIER_OPTIONS),
+                index=_TIER_OPTIONS.index(snapshot.search_tier),
+                format_func=lambda t: _TIER_LABELS[t],
+                disabled=not can_edit,
+                key="ai_brain_search_tier",
+            )
+        with col_maps:
+            selected_maps = st.selectbox(
+                "Maps Grounding",
+                options=list(_MAPS_OPTIONS),
+                index=_MAPS_OPTIONS.index(snapshot.maps_mode),
+                format_func=lambda m: _MAPS_LABELS[m],
+                disabled=not can_edit,
+                key="ai_brain_maps_mode",
             )
 
-            submitted = st.form_submit_button(
-                "💾 AI-Brain Optionen speichern",
-                type="primary",
-                width="stretch",
-                disabled=not can_edit,
-            )
+        allow_paid = st.checkbox(
+            "💳 Paid-Modelle bei Bedarf erlauben (allow_paid)",
+            value=snapshot.allow_paid,
+            disabled=not can_edit,
+            key="ai_brain_allow_paid",
+            help="Standardmäßig AUS (Free-Only, 0 % Kosten). Bei Aktivierung dürfen Paid-Modelle als Fallback laufen.",
+        )
 
-        if submitted and can_edit and brain is not None:
-            try:
-                _persist_policy(
-                    brain,
-                    llm_tier=str(selected_llm),
-                    search_tier=str(selected_search),
-                    maps_mode=str(selected_maps),
-                    allow_paid=bool(allow_paid),
-                )
-                _clear_widget_state()
-                st.session_state["_rules_flash_msg"] = "✅ AI-Brain Optionen gespeichert (Online & Worker synchron)."
-                st.session_state["_force_nav_tab"] = "rules"
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Fehler beim Speichern der AI-Brain Optionen: {exc}")
-    finally:
-        if brain is not None and callable(getattr(brain, "close", None)):
-            brain.close()
+        submitted = st.form_submit_button(
+            "💾 AI-Brain Optionen speichern",
+            type="primary",
+            width="stretch",
+            disabled=not can_edit,
+        )
+
+    if submitted and can_edit:
+        try:
+            _save_policy_remote(
+                llm_tier=str(selected_llm),
+                search_tier=str(selected_search),
+                maps_mode=str(selected_maps),
+                allow_paid=bool(allow_paid),
+            )
+            _clear_policy_state()
+            st.session_state["_rules_flash_msg"] = "✅ AI-Brain Optionen gespeichert (Online & Worker synchron)."
+            st.session_state["_force_nav_tab"] = "rules"
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Fehler beim Speichern der AI-Brain Optionen: {exc}")

@@ -6,6 +6,7 @@ import streamlit as st
 
 from src.__version__ import __version__
 from src.config.settings import AppSettings, load_app_settings
+from src.domain.domain_config import DomainConfig
 from src.storage.base_repository import ResearchRepository
 from src.storage.factory import create_repository
 from src.ui.auth_view import (
@@ -20,6 +21,7 @@ from src.ui.views.new_research_view import render_new_research_view
 from src.ui.views.reports_view import render_reports_view
 
 MAIN_NAV_TAB_KEY: str = "main_navigation_tab"
+DOMAIN_CONFIG_CACHE_KEY: str = "_cached_domain_config"
 NAV_TAB_KEYS: tuple[str, ...] = ("new", "jobs", "reports", "rules")
 NAV_TAB_TITLES: tuple[str, ...] = (
     "🚀 Neu",
@@ -37,6 +39,16 @@ def _get_cached_repository(turso_url: str, sqlite_path: str) -> ResearchReposito
     _ = (turso_url, sqlite_path)
     settings = load_app_settings()
     return create_repository(settings, initialize=True)
+
+
+def _get_session_domain_config(repository: ResearchRepository) -> DomainConfig:
+    """Cached die aktive `DomainConfig` pro Browser-Session für verzögerungsfreie Tab-Wechsel."""
+    cached = st.session_state.get(DOMAIN_CONFIG_CACHE_KEY)
+    if isinstance(cached, DomainConfig):
+        return cached
+    loaded = repository.get_domain_config()
+    st.session_state[DOMAIN_CONFIG_CACHE_KEY] = loaded
+    return loaded
 
 
 def _sync_navigation_tab_state() -> str:
@@ -129,7 +141,7 @@ def run_streamlit_app() -> None:
     if not st.session_state.get("_stuck_cancellations_cleaned"):
         repository.cleanup_stuck_cancellations()
         st.session_state["_stuck_cancellations_cleaned"] = True
-    domain_config = repository.get_domain_config()
+    domain_config = _get_session_domain_config(repository)
 
     active_tab_title = _sync_navigation_tab_state()
     _render_sidebar_navigation(active_tab_title)

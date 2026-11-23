@@ -1,4 +1,4 @@
-"""Typisierte, unveränderliche Datenmodelle für die gesamte editierbare Fach- & KI-Logik."""
+"""Typisierte, unveränderliche Datenmodelle für die gesamte editierbare Fach- & Prompt-Logik."""
 
 from __future__ import annotations
 
@@ -11,22 +11,20 @@ from src.domain.models import DepthProfile
 
 
 class ProcessingLimitsConfig(BaseModel):
-    """Konfigurierbare Kontext-, Extraktions- und Abfragelimits."""
+    """Konfigurierbare Kontext- und Abfragelimits."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     max_search_queries_per_subtopic: int = Field(default=3, ge=1, le=8)
-    max_open_questions_per_followup: int = Field(default=2, ge=1, le=5)
-    max_chars_per_scraped_page: int = Field(default=3500, ge=500, le=15000)
-    max_finding_chars_in_synthesis: int = Field(default=1800, ge=300, le=10000)
-    max_baseline_chars_in_context: int = Field(default=2200, ge=300, le=10000)
+    max_finding_chars_in_synthesis: int = Field(default=2400, ge=300, le=12000)
+    max_baseline_chars_in_context: int = Field(default=2800, ge=300, le=12000)
     max_takeaways_count: int = Field(default=5, ge=1, le=12)
 
 
 class StyleRulesConfig(BaseModel):
     """Editierbare Redaktions-, Kürze- und Format-Override-Regeln."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     global_style_rules: str = Field(min_length=10, max_length=6000)
     format_override_rules: str = Field(min_length=10, max_length=6000)
@@ -39,9 +37,9 @@ class StyleRulesConfig(BaseModel):
 
 
 class ReportFormatPreset(BaseModel):
-    """Konfigurierbares Berichtsformat-Profil (z. B. Kompakt, Knappe Liste, Tabelle, Dossier)."""
+    """Konfigurierbares Berichtsformat-Profil (z. B. Compact, Bullet-Liste, Tabelle, Dossier)."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     label: str = Field(min_length=2, max_length=120)
     instructions: str = Field(min_length=10, max_length=4000)
@@ -50,22 +48,18 @@ class ReportFormatPreset(BaseModel):
 
 
 class DepthProfileConfig(BaseModel):
-    """Editierbares Profil einer Recherche-Tiefe."""
+    """Editierbares Single-Pass-Profil einer Recherche-Tiefe (inkl. Deep-Research-Optionen)."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     label: str = Field(min_length=2, max_length=120)
-    subtopic_count: int = Field(ge=1, le=25)
+    subtopic_count: int = Field(ge=1, le=20)
     target_word_range: str = Field(min_length=2, max_length=80)
     max_subtopic_bullets: int = Field(default=6, ge=1, le=15)
-    max_urls_per_subtopic: int = Field(ge=0, le=10)
-    followup_rounds: int = Field(ge=0, le=4)
-    parallel_subtopics: int = Field(default=2, ge=1, le=6)
-    single_pass: bool = False
-    use_deep_research_agent: bool = False
-    deep_agent_name: str = Field(default="", max_length=120)
-    prefer_deep_model: bool = False
-    inter_step_pause_seconds: float = Field(default=0.0, ge=0.0, le=10.0)
+    parallel_subtopics: int = Field(default=3, ge=1, le=6)
+    enable_deep_baseline: bool = False
+    enable_deep_verification: bool = False
+    deep_detail_mode: bool = False
 
     def to_depth_profile(self, depth: ResearchDepth) -> DepthProfile:
         """Konvertiert die Konfiguration in das Laufzeit-`DepthProfile`."""
@@ -73,43 +67,38 @@ class DepthProfileConfig(BaseModel):
             depth=depth,
             label=self.label,
             subtopic_count=self.subtopic_count,
-            max_urls_per_subtopic=self.max_urls_per_subtopic,
-            followup_rounds=self.followup_rounds,
-            use_deep_research_agent=self.use_deep_research_agent,
-            deep_agent_name=self.deep_agent_name,
-            inter_step_pause_seconds=self.inter_step_pause_seconds,
-            single_pass=self.single_pass,
             target_word_range=self.target_word_range,
             max_subtopic_bullets=self.max_subtopic_bullets,
             parallel_subtopics=self.parallel_subtopics,
-            prefer_deep_model=self.prefer_deep_model,
+            enable_deep_baseline=self.enable_deep_baseline,
+            enable_deep_verification=self.enable_deep_verification,
+            deep_detail_mode=self.deep_detail_mode,
         )
 
 
 class PromptTemplatesConfig(BaseModel):
-    """Vollständig editierbare System- und User-Prompts aller Pipeline-Phasen."""
+    """Vollständig editierbare System- und User-Prompts aller Single-Pass-Phasen."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     planner_system_prompt: str = Field(min_length=10, max_length=8000)
     planner_user_prompt: str = Field(min_length=10, max_length=8000)
+    deep_baseline_system_prompt: str = Field(min_length=10, max_length=4000)
     deep_baseline_prompt: str = Field(min_length=10, max_length=8000)
-    deep_baseline_fallback_system_prompt: str = Field(min_length=10, max_length=4000)
-    investigator_quick_system_prompt: str = Field(min_length=10, max_length=8000)
-    investigator_quick_user_prompt: str = Field(min_length=10, max_length=8000)
+    investigator_system_prompt: str = Field(min_length=10, max_length=8000)
+    investigator_user_prompt: str = Field(min_length=10, max_length=8000)
     investigator_deep_system_prompt: str = Field(min_length=10, max_length=8000)
     investigator_deep_user_prompt: str = Field(min_length=10, max_length=8000)
-    investigator_consolidation_system_prompt: str = Field(min_length=10, max_length=8000)
-    investigator_consolidation_user_prompt: str = Field(min_length=10, max_length=8000)
-    investigator_followup_user_prompt: str = Field(min_length=10, max_length=8000)
+    deep_verification_system_prompt: str = Field(min_length=10, max_length=4000)
+    deep_verification_user_prompt: str = Field(min_length=10, max_length=8000)
     synthesizer_system_prompt: str = Field(min_length=10, max_length=8000)
     synthesizer_user_prompt: str = Field(min_length=10, max_length=10000)
 
 
 class FallbackSubtopicTemplate(BaseModel):
-    """Notfall-Teilthemen-Vorlage bei nicht verfügbarem Planungs-LLM."""
+    """Notfall-Teilthemen-Vorlage bei nicht verfügbarem Planungs-Call."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     title: str = Field(min_length=2, max_length=150)
     guiding_question: str = Field(min_length=5, max_length=300)
@@ -119,50 +108,23 @@ class FallbackSubtopicTemplate(BaseModel):
 class FallbackTemplatesConfig(BaseModel):
     """Sprachspezifische Notfall-Vorlagen für den Recherche-Plan."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     de: list[FallbackSubtopicTemplate] = Field(min_length=1, max_length=10)
     en: list[FallbackSubtopicTemplate] = Field(min_length=1, max_length=10)
 
 
-class ModelRoutingConfig(BaseModel):
-    """Editierbare Routing-Strategie für KI-Modelle, Tools, Fallbacks und Rate-Limits."""
-
-    model_config = ConfigDict(frozen=True)
-
-    planning_model: str = Field(default="gemini-3.5-flash-lite", min_length=1, max_length=100)
-    research_primary_model: str = Field(default="gemini-3.5-flash-lite", min_length=1, max_length=100)
-    research_fallback_model: str = Field(default="gemini-3.1-flash-lite", min_length=1, max_length=100)
-    synthesizer_model: str = Field(default="gemini-3.5-flash-lite", min_length=1, max_length=100)
-    max_rpm: int = Field(default=12, ge=1, le=60)
-    min_call_interval_seconds: float = Field(default=4.5, ge=0.0, le=30.0)
-    single_pass_research: bool = False
-    enable_google_search: bool = True
-    enable_duckduckgo_search: bool = True
-    enable_reddit_search: bool = True
-    enable_hackernews_search: bool = True
-    enable_wikipedia_search: bool = True
-    enable_arxiv_search: bool = False
-    enable_jina_reader: bool = True
-    enable_browserbase: bool = False
-    enable_cross_verification: bool = True
-
-
 class DomainConfig(BaseModel):
     """Zentrales, in der Web-App sicht- und editierbares Fachlogik-Objekt."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="ignore")
 
     default_language: str = Field(default="de", pattern=r"^(de|en)$")
     default_depth: ResearchDepth = Field(default=ResearchDepth.STANDARD)
     default_report_format: str = Field(default="compact", min_length=1, max_length=40)
-    default_model: str = Field(default="gemini-3.5-flash-lite", min_length=1, max_length=100)
-    available_models: list[str] = Field(default_factory=lambda: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], min_length=1)
-    enable_deep_research_agent: bool = True
     max_concurrent_local_jobs: int = Field(default=4, ge=1, le=16)
     stale_job_timeout_minutes: int = Field(default=5, ge=1, le=180)
 
-    model_routing: ModelRoutingConfig = Field(default_factory=ModelRoutingConfig)
     limits: ProcessingLimitsConfig
     style: StyleRulesConfig
     report_formats: dict[str, ReportFormatPreset] = Field(min_length=1)

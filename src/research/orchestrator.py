@@ -1,8 +1,7 @@
-"""Orchestrator: Steuert Recherche-Läufe inkl. Live-Aktionsanzeige, Zeitbudget & Teilergebnis."""
+"""Orchestrator: Steuert Single-Pass-Recherchen über AI-Brain inkl. Deep-Boost, Live-Status & Resume."""
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import threading
 from datetime import UTC, datetime
@@ -19,14 +18,21 @@ from src.config.settings import AppSettings
 from src.domain.domain_config import DomainConfig
 from src.domain.enums import JobPhase, ResearchDepth
 from src.domain.exceptions import JobCancelledError, ResearchBotError
-from src.domain.models import DepthProfile, ResearchJob, ResearchPlan, ResearchReport
-from src.research.gemini_client import ResearchLLMGateway
-from src.research.llm_helpers import is_quota_error, sleep_with_cancel_check
+from src.domain.models import (
+    DepthProfile,
+    ResearchJob,
+    ResearchPlan,
+    ResearchReport,
+    SourceCitation,
+    SubTopicFinding,
+)
+from src.research.brain_client import is_quota_error, sleep_with_cancel_check
+from src.research.brain_gateway import ResearchLLMGateway
+from src.research.evidence_parser import extract_inline_citations
+from src.research.investigator import build_focus_context, run_deep_verification
 from src.research.planner import create_research_plan, resolve_max_subtopics
-from src.research.rate_limiter import get_global_rate_limiter
 from src.research.subtopic_runner import execute_subtopics_batch
 from src.research.synthesizer import synthesize_final_report
-from src.research.web_fetcher import SafeWebFetcher
 from src.storage.base_repository import ResearchRepository
 
 logger = logging.getLogger(__name__)
@@ -51,21 +57,19 @@ def _calculate_elapsed_seconds(started_at_iso: str | None) -> int:
 
 
 class ResearchOrchestrator:
-    """Führt Recherche-Aufträge absturzsicher, zeitbudgetiert und teilergebnisfähig aus."""
+    """Führt Recherche-Aufträge absturzsicher, checkpoint-fähig und strikt im Single-Pass aus."""
 
     def __init__(
         self,
         settings: AppSettings,
         repository: ResearchRepository,
         llm_gateway: ResearchLLMGateway,
-        web_fetcher: SafeWebFetcher,
         notifier: ReportNotifier | None = None,
         external_cancel_event: threading.Event | None = None,
     ) -> None:
         self._settings = settings
         self._repo = repository
         self._llm = llm_gateway
-        self._fetcher = web_fetcher
         self._notifier = notifier
         self._cancel_event = external_cancel_event
 
@@ -106,23 +110,16 @@ class ResearchOrchestrator:
                 logger.debug("Heartbeat-Tick für '%s' übersprungen: %s", job_id, exc)
 
     def _execute_with_auto_resume(self, job_id: str) -> ResearchReport | None:
-        first_job = self._repo.get_job(job_id)
-        if first_job is None:
+        if self._repo.get_job(job_id) is None:
             return None
 
-        max_resumes = MAX_AUTO_JOB_RESUMES
-
-        for resume_idx in range(max_resumes + 1):
+        for resume_idx in range(MAX_AUTO_JOB_RESUMES + 1):
             job = self._repo.get_job(job_id)
             if job is None:
                 return None
-            is_final_try = resume_idx >= max_resumes
+            is_final_try = resume_idx >= MAX_AUTO_JOB_RESUMES
             try:
-                report = self._run_pipeline(
-                    job,
-                    allow_partial_on_error=is_final_try,
-                    deadline_monotonic=None,
-                )
+                report = self._run_pipeline(job, allow_partial_on_error=is_final_try)
                 self._send_notification_if_configured(job.id, report)
                 return report
             except JobCancelledError:
@@ -134,7 +131,7 @@ class ResearchOrchestrator:
                     self._repo.mark_job_cancelled(job_id)
                     return None
                 if not is_final_try and not is_quota_error(exc):
-                    self._schedule_in_worker_resume(job, resume_idx + 1, max_resumes, exc)
+                    self._schedule_in_worker_resume(job, resume_idx + 1, MAX_AUTO_JOB_RESUMES, exc)
                     continue
                 logger.error("Fachlicher Fehler in Job '%s': %s", job_id, exc)
                 self._repo.mark_job_failed(job_id, str(exc))
@@ -168,8 +165,8 @@ class ResearchOrchestrator:
             job_id=job.id,
             phase=JobPhase.INVESTIGATING,
             progress_percent=max(10, job.progress_percent),
-            message=f"Temporäre API-Spitze – setze ab Checkpoint fort ({attempt_no}/{max_resumes})...",
-            live_status_override="🔄 Starte sofortigen Wiederanlauf für offene Teilgebiete...",
+            message=f"Temporäre Störung – setze ab Checkpoint fort ({attempt_no}/{max_resumes})...",
+            live_status_override="🔄 Starte Wiederanlauf für offene Teilgebiete...",
         )
         sleep_with_cancel_check(wait_sec, lambda: self._check_alive(job.id))
 
@@ -183,72 +180,56 @@ class ResearchOrchestrator:
             raise JobCancelledError(f"Abbruch für Job '{job_id}' angefordert.")
         self._repo.touch_heartbeat(job_id)
 
-    def _bind_gateway(
-        self,
-        job: ResearchJob,
-        deadline_monotonic: float | None,
-        domain_config: DomainConfig,
-    ) -> ResearchLLMGateway:
-        routing = getattr(domain_config, "model_routing", None)
-        if routing is not None:
-            get_global_rate_limiter().update_config(routing.max_rpm, routing.min_call_interval_seconds)
-
-        job_model = getattr(job, "model", None)
-        if not job_model and routing:
-            job_model = routing.research_primary_model
-        if not job_model:
-            job_model = domain_config.default_model
-
-        enable_search = routing.enable_google_search if routing else True
-        job_brain_tier = getattr(job, "brain_tier", "auto") or "auto"
-        if hasattr(self._llm, "with_preferred_model"):
-            try:
-                return self._llm.with_preferred_model(
-                    job_model,
-                    cancel_check=lambda: self._check_alive(job.id),
-                    on_action=lambda msg: self._repo.update_live_action(job.id, msg),
-                    fast_mode=(job.depth == ResearchDepth.QUICK),
-                    deadline_monotonic=deadline_monotonic,
-                    language=job.language,
-                    available_models=domain_config.available_models,
-                    enable_google_search=enable_search,
-                    model_routing=routing,
-                    tier_override=job_brain_tier,
-                )
-            except TypeError:
-                return self._llm.with_preferred_model(job_model)
+    def _bind_gateway(self, job: ResearchJob) -> ResearchLLMGateway:
+        if hasattr(self._llm, "for_job"):
+            return self._llm.for_job(
+                cancel_check=lambda: self._check_alive(job.id),
+                on_action=lambda msg: self._repo.update_live_action(job.id, msg),
+                language=job.language,
+                tier_override=job.brain_tier,
+            )
         return self._llm
 
     def _run_pipeline(
         self,
         job: ResearchJob,
         allow_partial_on_error: bool = False,
-        deadline_monotonic: float | None = None,
     ) -> ResearchReport:
         domain_config = self._repo.get_domain_config()
         profile = domain_config.get_depth_profile(job.depth)
+        _fmt_key, fmt_preset = domain_config.resolve_effective_format(
+            job.topic, job.focus_instructions, job.report_format
+        )
         checkpoint = self._repo.load_checkpoint(job.id)
         self._check_alive(job.id)
 
-        llm = self._bind_gateway(job, deadline_monotonic, domain_config)
+        llm = self._bind_gateway(job)
         plan = checkpoint.plan or self._run_planning_step(job, profile, llm, domain_config)
-        baseline_md = checkpoint.baseline_markdown or self._run_baseline_step(
-            job, profile, llm, domain_config
-        )
+
+        baseline_md = checkpoint.baseline_markdown
+        extra_citations: list[SourceCitation] = []
+        if not baseline_md and profile.enable_deep_baseline and not fmt_preset.omit_wrapper_sections:
+            baseline_md, base_cites = self._run_baseline_step(job, llm, domain_config)
+            extra_citations.extend(base_cites)
+
         findings = execute_subtopics_batch(
             repository=self._repo,
             gateway=llm,
-            web_fetcher=self._fetcher,
             job=job,
             plan=plan,
             profile=profile,
             existing_findings=checkpoint.findings,
-            baseline_markdown=baseline_md,
             check_alive=lambda: self._check_alive(job.id),
             allow_partial_on_error=allow_partial_on_error,
-            deadline_monotonic=deadline_monotonic,
             domain_config=domain_config,
         )
+
+        verification_md = ""
+        if profile.enable_deep_verification and findings and not fmt_preset.omit_wrapper_sections:
+            verification_md, verif_cites = self._run_verification_step(
+                job, findings, llm, domain_config
+            )
+            extra_citations.extend(verif_cites)
 
         self._check_alive(job.id)
         is_partial = len(findings) < len(plan.subtopics)
@@ -260,46 +241,27 @@ class ResearchOrchestrator:
         self._repo.update_progress(
             job_id=job.id,
             phase=JobPhase.SYNTHESIZING,
-            progress_percent=88,
+            progress_percent=90,
             message=synth_log,
             live_status_override="✍️ Verdichte Ergebnisse in einen knackigen Bericht...",
         )
 
         refreshed_job = self._repo.get_job(job.id) or job
-        job_model = getattr(job, "model", None) or domain_config.default_model
-        use_agent = (
-            profile.use_deep_research_agent
-            and self._settings.enable_deep_research_agent
-            and domain_config.enable_deep_research_agent
-        )
-        routing = getattr(domain_config, "model_routing", None)
-        synth_model = (
-            profile.deep_agent_name
-            if use_agent
-            else (routing.synthesizer_model if routing else job_model)
-        )
-        model_label = synth_model
-        synth_llm = self._bind_gateway(job, deadline_monotonic=None, domain_config=domain_config)
-        if hasattr(synth_llm, "with_preferred_model") and not use_agent and routing:
-            with contextlib.suppress(TypeError):
-                synth_llm = synth_llm.with_preferred_model(synth_model)
-        warnings = getattr(synth_llm, "get_warnings", lambda: [])()
+        warnings = getattr(llm, "get_warnings", lambda: [])()
         report = synthesize_final_report(
-            gateway=synth_llm,
+            gateway=llm,
             job=refreshed_job,
             plan=plan,
             findings=findings,
             baseline_markdown=baseline_md,
-            model_used=model_label,
+            verification_markdown=verification_md,
+            extra_citations=extra_citations,
             duration_seconds=_calculate_elapsed_seconds(refreshed_job.started_at),
             on_action=lambda msg: self._repo.update_live_action(job.id, msg),
             profile=profile,
             domain_config=domain_config,
             warnings=warnings,
         )
-        actual_model = getattr(synth_llm, "last_model_used", "") or getattr(llm, "last_model_used", "")
-        if actual_model:
-            report = report.model_copy(update={"model_used": actual_model})
         self._check_alive(job.id)
         completion_note = (
             f"Mit Teilergebnis abgeschlossen ({len(findings)}/{len(plan.subtopics)} Teilgebiete)."
@@ -324,12 +286,7 @@ class ResearchOrchestrator:
             message=f"Erstelle Recherche-Plan (bis zu {max_subtopics} Teilgebiete)...",
             live_status_override=f"🧠 Entwerfe schlanke Suchstrategie (max. {max_subtopics} Fokusfragen)...",
         )
-        routing = getattr(domain_config, "model_routing", None)
-        plan_gateway = gateway
-        if routing and hasattr(gateway, "with_preferred_model"):
-            with contextlib.suppress(TypeError):
-                plan_gateway = gateway.with_preferred_model(routing.planning_model)
-        plan = create_research_plan(plan_gateway, job, profile, domain_config=domain_config)
+        plan = create_research_plan(gateway, job, profile, domain_config=domain_config)
         self._check_alive(job.id)
         self._repo.save_plan_checkpoint(job.id, plan)
         return plan
@@ -337,45 +294,62 @@ class ResearchOrchestrator:
     def _run_baseline_step(
         self,
         job: ResearchJob,
-        profile: DepthProfile,
         gateway: ResearchLLMGateway,
         domain_config: DomainConfig,
-    ) -> str:
-        agent_enabled = (
-            profile.use_deep_research_agent
-            and self._settings.enable_deep_research_agent
-            and domain_config.enable_deep_research_agent
-        )
-        if not agent_enabled:
-            return ""
+    ) -> tuple[str, list[SourceCitation]]:
         self._repo.update_progress(
             job_id=job.id,
             phase=JobPhase.DEEP_BASELINE,
-            progress_percent=15,
-            message=f"Führe autonome Deep-Research-Voranalyse ({profile.deep_agent_name}) aus...",
-            live_status_override=f"🔬 Deep-Research-Agent ({profile.deep_agent_name}) recherchiert im Hintergrund...",
+            progress_percent=16,
+            message="Führe Deep-Research-Voranalyse über AI-Brain aus...",
+            live_status_override="🔬 AI-Brain erstellt Deep-Voranalyse & Primärdaten-Überblick...",
         )
-        focus_block = job.focus_instructions.strip()
-        baseline_prompt = render_prompt_template(
+        lang_name = "Deutsch" if job.language == "de" else "US English"
+        sys_base = render_prompt_template(
+            domain_config.prompts.deep_baseline_system_prompt,
+            {"language": lang_name, "style_rules": domain_config.style.global_style_rules},
+        )
+        task_brief = render_prompt_template(
             domain_config.prompts.deep_baseline_prompt,
-            {"topic": job.topic, "focus_block": focus_block},
+            {"topic": job.topic, "focus_block": build_focus_context(job, domain_config)},
         )
+        clean_query = " ".join(job.topic.split())[:220]
         try:
-            baseline = gateway.run_deep_research_agent(
-                prompt=baseline_prompt,
-                agent_name=profile.deep_agent_name,
-                on_poll_tick=lambda: self._check_alive(job.id),
-                fallback_system_instruction=domain_config.prompts.deep_baseline_fallback_system_prompt,
+            baseline = gateway.generate_grounded(
+                prompt=clean_query,
+                system_instruction=f"{sys_base}\n\n{task_brief}",
             )
-        except TypeError:
-            baseline = gateway.run_deep_research_agent(
-                prompt=baseline_prompt,
-                agent_name=profile.deep_agent_name,
-                on_poll_tick=lambda: self._check_alive(job.id),
-            )
+        except JobCancelledError:
+            raise
+        except ResearchBotError as exc:
+            logger.warning("Deep-Voranalyse übersprungen (%s).", exc)
+            return "", []
+
         self._check_alive(job.id)
         self._repo.save_baseline_checkpoint(job.id, baseline.text)
-        return baseline.text
+        return baseline.text, extract_inline_citations(baseline)
+
+    def _run_verification_step(
+        self,
+        job: ResearchJob,
+        findings: list[SubTopicFinding],
+        gateway: ResearchLLMGateway,
+        domain_config: DomainConfig,
+    ) -> tuple[str, list[SourceCitation]]:
+        self._repo.update_progress(
+            job_id=job.id,
+            phase=JobPhase.GAP_ANALYSIS,
+            progress_percent=84,
+            message="Führe Deep-Fact-Check & Gegenprüfung über AI-Brain aus...",
+            live_status_override="🛡️ AI-Brain prüft Widersprüche, Gegenpositionen & Kennzahlen...",
+        )
+        return run_deep_verification(
+            gateway=gateway,
+            job=job,
+            findings=findings,
+            domain_config=domain_config,
+            on_heartbeat=lambda: self._check_alive(job.id),
+        )
 
     def _send_notification_if_configured(self, job_id: str, report: ResearchReport) -> None:
         if self._notifier is None or self._is_cancelled_fast(job_id):

@@ -55,7 +55,6 @@ class SqlResearchRepository(ResearchRepository):
     def initialize_schema(self) -> None:
         self._executor.execute_batch([(stmt, ()) for stmt in SCHEMA_STATEMENTS])
         migrations = (
-            "ALTER TABLE research_jobs ADD COLUMN model TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite'",
             "ALTER TABLE research_jobs ADD COLUMN report_format TEXT NOT NULL DEFAULT 'compact'",
             "ALTER TABLE research_jobs ADD COLUMN brain_tier TEXT NOT NULL DEFAULT 'auto'",
         )
@@ -80,9 +79,9 @@ class SqlResearchRepository(ResearchRepository):
             """
             INSERT INTO research_jobs (
                 id, topic, focus_instructions, depth, report_format, language, notify_email,
-                model, brain_tier, status, phase, progress_percent, status_message,
+                brain_tier, status, phase, progress_percent, status_message,
                 progress_log_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 job_id,
@@ -92,7 +91,6 @@ class SqlResearchRepository(ResearchRepository):
                 request.report_format,
                 request.language,
                 request.notify_email,
-                request.model,
                 request.brain_tier,
                 JobStatus.QUEUED.value,
                 JobPhase.QUEUED.value,

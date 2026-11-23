@@ -157,14 +157,6 @@ def render_sidebar_auth_controls(settings: AppSettings, current_role: AuthRole) 
             _render_password_form(settings, form_key="sidebar_admin_login")
 
 
-def render_login_gate_or_sidebar(settings: AppSettings, current_role: AuthRole) -> bool:
-    """Abwärtskompatible Hilfsfunktion für Auth-Gate + Sidebar-Controls."""
-    if not check_login_gate(settings, current_role):
-        return False
-    render_sidebar_auth_controls(settings, current_role)
-    return True
-
-
 def _render_password_form(settings: AppSettings, form_key: str) -> None:
     limiter = _get_rate_limiter()
     locked, remaining_sec = limiter.is_locked_out()

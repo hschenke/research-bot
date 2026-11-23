@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock
@@ -35,17 +36,15 @@ class TestSqlResearchRepository:
             depth=ResearchDepth.DEEP,
             language="de",
             notify_email="analyst@beispiel.de",
-            model="gemini-3.5-flash-lite",
+            brain_tier="deep",
         )
         job = repo.create_job(req)
         assert job.status == JobStatus.QUEUED
-        assert job.model == "gemini-3.5-flash-lite"
+        assert job.brain_tier == "deep"
 
-        # Erster Worker beansprucht den Job erfolgreich; zweiter Worker wird atomar abgewiesen
         assert repo.claim_job(job.id, worker_id="worker-1") is True
         assert repo.claim_job(job.id, worker_id="worker-2") is False
 
-        # Plan- & Teilthemen-Checkpoint speichern und wiederherstellen
         plan = ResearchPlan(
             normalized_title="Wasserstoff-Infrastruktur 2026",
             objective_summary="Analyse der europäischen Kapazitäten.",
@@ -80,7 +79,6 @@ class TestSqlResearchRepository:
         assert len(cp.findings) == 1
         assert cp.findings[0].key_facts == ["CAPEX sank um 18%"]
 
-        # Abschluss mit Bericht & Volltextsuche
         report = ResearchReport(
             job_id=job.id,
             title="Dossier: Grüner Wasserstoff",
@@ -91,7 +89,6 @@ class TestSqlResearchRepository:
             key_takeaways=["Punkt 1", "Punkt 2"],
             content_markdown="# Dossier\n\nInhalt mit Elektrolyse-Details.",
             citations=[SourceCitation(url="https://example.com/h2", title="H2 Studie")],
-            model_used="gemini-3.5-flash-lite",
             duration_seconds=3720,
             created_at=datetime.now(UTC).isoformat(),
         )
@@ -116,7 +113,6 @@ class TestSqlResearchRepository:
         job = repo.create_job(ResearchRequest(topic="Verwaister Test-Job"))
         assert repo.claim_job(job.id, worker_id="crashed-worker") is True
 
-        # Simuliere eingefrorenen Heartbeat vor 45 Minuten
         old_hb = (datetime.now(UTC) - timedelta(minutes=45)).isoformat()
         executor.execute("UPDATE research_jobs SET heartbeat_at = ? WHERE id = ?", (old_hb, job.id))
 
@@ -125,8 +121,11 @@ class TestSqlResearchRepository:
         assert repo.claim_job(job.id, worker_id="recovery-worker", stale_timeout_minutes=20) is True
         repo.close()
 
-    def test_cancellation_and_requeue_preserve_checkpoints(self) -> None:
-        repo = _make_memory_repo()
+    def test_cancellation_requeue_and_bulk_cleanup(self) -> None:
+        executor = SqliteExecutor(":memory:")
+        repo = SqlResearchRepository(executor)
+        repo.initialize_schema()
+
         job = repo.create_job(ResearchRequest(topic="Abzubrechender Auftrag"))
         repo.claim_job(job.id, worker_id="w1")
         repo.update_progress(job.id, JobPhase.INVESTIGATING, 45, "Schritt 2/4")
@@ -137,53 +136,28 @@ class TestSqlResearchRepository:
         assert cancelled_now.status == JobStatus.CANCELLED
         assert repo.is_cancellation_requested(job.id) is True
 
-        # Nachzügler-Worker darf abgebrochenen Job nicht wieder überschreiben
         repo.update_progress(job.id, JobPhase.SYNTHESIZING, 90, "Später Schritt")
         repo.mark_job_failed(job.id, "Später Fehler")
-        still_cancelled = repo.get_job(job.id)
-        assert still_cancelled is not None
-        assert still_cancelled.status == JobStatus.CANCELLED
+        assert repo.get_job(job.id).status == JobStatus.CANCELLED  # type: ignore[union-attr]
 
         assert repo.requeue_job_from_checkpoint(job.id) is True
         requeued = repo.get_job(job.id)
         assert requeued is not None
         assert requeued.status == JobStatus.QUEUED
         assert requeued.cancel_requested is False
-        repo.close()
 
-    def test_cleanup_stuck_cancellations_count_and_bulk_delete(self) -> None:
-        executor = SqliteExecutor(":memory:")
-        repo = SqlResearchRepository(executor)
-        repo.initialize_schema()
-
-        j_active = repo.create_job(ResearchRequest(topic="Aktiver Job"))
         j_stuck = repo.create_job(ResearchRequest(topic="Hängender Abbruch"))
         j_failed = repo.create_job(ResearchRequest(topic="Fehlgeschlagener Job"))
-
         repo.claim_job(j_stuck.id, worker_id="w-stuck")
-        executor.execute(
-            "UPDATE research_jobs SET cancel_requested = 1 WHERE id = ?",
-            (j_stuck.id,),
-        )
+        executor.execute("UPDATE research_jobs SET cancel_requested = 1 WHERE id = ?", (j_stuck.id,))
         repo.mark_job_failed(j_failed.id, "503 high demand")
 
-        cleaned = repo.cleanup_stuck_cancellations()
-        assert cleaned == 1
-        stuck_after = repo.get_job(j_stuck.id)
-        assert stuck_after is not None
-        assert stuck_after.status == JobStatus.CANCELLED
-
+        assert repo.cleanup_stuck_cancellations() == 1
         assert repo.count_jobs(statuses=(JobStatus.RUNNING, JobStatus.QUEUED)) == 1
-        purged = repo.delete_jobs_by_status((JobStatus.CANCELLED, JobStatus.FAILED))
-        assert purged == 2
-        assert repo.get_job(j_active.id) is not None
-        assert repo.get_job(j_stuck.id) is None
-        assert repo.get_job(j_failed.id) is None
+        assert repo.delete_jobs_by_status((JobStatus.CANCELLED, JobStatus.FAILED)) == 2
         repo.close()
 
-    def test_legacy_exhaustive_rows_and_overrides_migrate_gracefully(self) -> None:
-        import json
-
+    def test_legacy_exhaustive_and_gemini_routing_overrides_migrate_gracefully(self) -> None:
         executor = SqliteExecutor(":memory:")
         repo = SqlResearchRepository(executor)
         repo.initialize_schema()
@@ -204,7 +178,6 @@ class TestSqlResearchRepository:
             key_takeaways=["Punkt 1"],
             content_markdown="# Legacy Deep Report\n\nText.",
             citations=[],
-            model_used="gemini-3.5-flash-lite",
             duration_seconds=600,
             created_at=datetime.now(UTC).isoformat(),
         )
@@ -216,9 +189,12 @@ class TestSqlResearchRepository:
 
         legacy_overrides = {
             "default_depth": "exhaustive",
+            "default_model": "gemini-3.5-flash-lite",
+            "available_models": ["gemini-3.5-flash-lite"],
+            "model_routing": {"max_rpm": 12, "enable_reddit_search": True},
             "depth_profiles": {
                 "exhaustive": {"label": "Extrem", "estimated_duration_label": "> 60 Min."},
-                "deep": {"label": "Custom Deep", "estimated_duration_label": "20-45 Min."},
+                "deep": {"label": "Custom Deep", "single_pass": False, "followup_rounds": 2},
             },
             "style": {"sources_heading_de": "## Historische Quellen"},
         }

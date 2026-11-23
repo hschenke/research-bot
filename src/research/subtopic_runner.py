@@ -1,10 +1,9 @@
-"""Parallele, zeitbudgetierte & teilergebnisfähige Ausführung einzelner Teilthemen."""
+"""Parallele, teilergebnisfähige Single-Pass-Ausführung einzelner Teilthemen."""
 
 from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -19,10 +18,9 @@ from src.domain.models import (
     SubTopicFinding,
     SubTopicPlan,
 )
-from src.research.gemini_client import ResearchLLMGateway
+from src.research.brain_client import is_quota_error
+from src.research.brain_gateway import ResearchLLMGateway
 from src.research.investigator import investigate_subtopic
-from src.research.llm_helpers import is_quota_error, sleep_with_cancel_check
-from src.research.web_fetcher import SafeWebFetcher
 from src.storage.base_repository import ResearchRepository
 
 logger = logging.getLogger(__name__)
@@ -52,18 +50,15 @@ def _scope_gateway_for_subtopic(
 def execute_subtopics_batch(
     repository: ResearchRepository,
     gateway: ResearchLLMGateway,
-    web_fetcher: SafeWebFetcher,
     job: ResearchJob,
     plan: ResearchPlan,
     profile: DepthProfile,
     existing_findings: list[SubTopicFinding],
-    baseline_markdown: str,
     check_alive: Callable[[], None],
     allow_partial_on_error: bool = False,
-    deadline_monotonic: float | None = None,
     domain_config: DomainConfig | None = None,
 ) -> list[SubTopicFinding]:
-    """Verarbeitet offene Teilthemen parallel mit Live-Aktionsanzeige und Teilergebnis-Schutz."""
+    """Verarbeitet offene Teilthemen parallel im Single-Pass mit Live-Status & Checkpoints."""
     cfg = domain_config or load_default_domain_config()
     completed: dict[int, SubTopicFinding] = {f.subtopic_index: f for f in existing_findings}
     total = max(1, len(plan.subtopics))
@@ -77,20 +72,17 @@ def execute_subtopics_batch(
     repository.update_progress(
         job_id=job.id,
         phase=JobPhase.INVESTIGATING,
-        progress_percent=20 + int((len(completed) / total) * 65),
-        message=f"Starte Untersuchung von {len(pending)} offenen Teilgebiet(en)...",
+        progress_percent=22 + int((len(completed) / total) * 58),
+        message=f"Starte Single-Pass-Untersuchung von {len(pending)} Teilgebiet(en)...",
         live_status_override=first_live,
     )
 
     lock = threading.Lock()
     active_actions: dict[int, str] = {}
     first_error: ResearchBotError | None = None
-    abort_remaining = threading.Event()
 
     def _run_one(subtopic: SubTopicPlan) -> SubTopicFinding:
         check_alive()
-        if abort_remaining.is_set():
-            raise ResearchBotError("Vorzeitiger Abschluss mit Teilergebnis aktiv.")
 
         def _on_sub_action(detail: str) -> None:
             formatted = f"[Teilgebiet {subtopic.index}/{total}] {detail}"
@@ -102,13 +94,10 @@ def execute_subtopics_batch(
         scoped_gw = _scope_gateway_for_subtopic(gateway, _on_sub_action)
         return investigate_subtopic(
             gateway=scoped_gw,
-            web_fetcher=web_fetcher,
             job=job,
             subtopic=subtopic,
             profile=profile,
-            baseline_excerpt=baseline_markdown,
             on_heartbeat=check_alive,
-            on_action=_on_sub_action,
             domain_config=cfg,
         )
 
@@ -127,11 +116,6 @@ def execute_subtopics_batch(
                     active_actions.pop(st.index, None)
                     if first_error is None:
                         first_error = exc
-                    deadline_near = deadline_monotonic is not None and time.monotonic() >= deadline_monotonic - 5.0
-                    if bool(completed) and deadline_near:
-                        abort_remaining.set()
-                        for other in future_map:
-                            other.cancel()
                 logger.warning("Teilgebiet %d ('%s') fehlgeschlagen: %s", st.index, st.title, exc)
                 continue
 
@@ -140,12 +124,12 @@ def execute_subtopics_batch(
                 completed[st.index] = finding
                 ordered = [completed[idx] for idx in sorted(completed)]
                 repository.save_findings_checkpoint(job.id, ordered)
-                pct = 20 + int((len(completed) / total) * 65)
+                pct = 22 + int((len(completed) / total) * 58)
                 next_live = (
                     next(iter(active_actions.values()))
                     if active_actions
                     else (
-                        "Alle Teilgebiete erhoben – starte kompakte Berichts-Synthese..."
+                        "Alle Teilgebiete erhoben – bereite Bericht vor..."
                         if len(completed) >= total
                         else f"Bereite nächstes Teilgebiet ({len(completed) + 1}/{total}) vor..."
                     )
@@ -158,14 +142,8 @@ def execute_subtopics_batch(
                     live_status_override=next_live,
                 )
 
-            if profile.inter_step_pause_seconds > 0 and len(completed) < total:
-                sleep_with_cancel_check(profile.inter_step_pause_seconds, check_alive)
-
-    deadline_reached = deadline_monotonic is not None and time.monotonic() >= deadline_monotonic - 5.0
     can_use_partial = bool(completed) and (
-        allow_partial_on_error
-        or deadline_reached
-        or (first_error is not None and is_quota_error(first_error))
+        allow_partial_on_error or (first_error is not None and is_quota_error(first_error))
     )
     if first_error is not None and not can_use_partial:
         raise first_error

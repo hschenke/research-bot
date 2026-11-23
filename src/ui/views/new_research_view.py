@@ -1,4 +1,4 @@
-"""Tab 1: Formular zum Starten neuer Web-Recherchen (gespeist aus `DomainConfig`)."""
+"""Tab 1: Formular zum Starten neuer Web-Recherchen über das zentrale AI-Brain."""
 
 from __future__ import annotations
 
@@ -9,13 +9,10 @@ from src.config.settings import AppSettings
 from src.domain.domain_config import DomainConfig
 from src.domain.enums import AuthRole, ResearchDepth
 from src.domain.exceptions import DispatchError, InputValidationError, ResearchBotError
-from src.research.gemini_client import fetch_available_gemini_models, is_ai_brain_configured
+from src.research.brain_client import is_ai_brain_configured
 from src.security.sanitization import validate_research_request
 from src.storage.base_repository import ResearchRepository
-from src.ui.views.model_routing_dialog import render_model_routing_dialog
 from src.worker.dispatcher import JobDispatcher
-
-__all__ = ["fetch_available_gemini_models", "render_new_research_view"]
 
 _BRAIN_TIER_OPTIONS: tuple[str, ...] = ("auto", "fast", "standard", "deep")
 _BRAIN_TIER_LABELS: dict[str, str] = {
@@ -32,39 +29,25 @@ def render_new_research_view(
     role: AuthRole,
     domain_config: DomainConfig | None = None,
 ) -> None:
-    """Rendert das Eingabeformular mit Format-, Depth-, AI-Brain-Tier- und Sprachauswahl."""
+    """Rendert das schlanke Eingabeformular mit Format-, Depth-, AI-Brain-Tier- und Sprachauswahl."""
     cfg = domain_config or repository.get_domain_config() or load_default_domain_config()
-
-    if st.session_state.get("_new_job_started", False):
-        col_alert, col_btn = st.columns([3, 1], vertical_alignment="center")
-        with col_alert:
-            st.success("Job gestartet und läuft im Hintergrund.")
-        with col_btn:
-            if st.button("👉 Zu den Jobs", type="primary", width="stretch", key="btn_jump_to_jobs"):
-                st.session_state.pop("_new_job_started", None)
-                st.session_state["_force_nav_tab"] = "jobs"
-                st.rerun()
-
-    flash_msg = st.session_state.pop("_new_job_flash", None)
-    if flash_msg:
-        st.success(str(flash_msg))
 
     if role != AuthRole.ADMIN:
         st.info("🔒 **Read-Only** – Bitte in der Sidebar als Admin einloggen.")
         return
 
-    llm_ready = is_ai_brain_configured() or settings.has_gemini_configured
-    if not llm_ready:
-        st.warning("⚠️ Weder `AI_BRAIN_KEY` noch `GEMINI_API_KEY` in `.env` oder `st.secrets` konfiguriert.")
+    brain_ready = is_ai_brain_configured()
+    if not brain_ready:
+        st.warning("⚠️ Kein `AI_BRAIN_KEY` in `.env` oder `st.secrets` konfiguriert.")
 
     depth_options = list(ResearchDepth)
     default_depth_idx = depth_options.index(cfg.default_depth)
     format_keys = list(cfg.report_formats.keys())
-    default_fmt_idx = format_keys.index(cfg.default_report_format) if cfg.default_report_format in format_keys else 0
-    routing = cfg.model_routing
-
-    if st.button("🎛️ Routing & Tools", help="Models, Search Tools & Rate Limits"):
-        render_model_routing_dialog(repository, cfg, role)
+    default_fmt_idx = (
+        format_keys.index(cfg.default_report_format)
+        if cfg.default_report_format in format_keys
+        else 0
+    )
 
     with st.form("create_research_job_form", clear_on_submit=False):
         topic = st.text_input(
@@ -114,7 +97,7 @@ def render_new_research_view(
             "🚀 Recherche starten",
             type="primary",
             width="stretch",
-            disabled=not llm_ready,
+            disabled=not brain_ready,
         )
 
     if not submitted:
@@ -129,7 +112,6 @@ def render_new_research_view(
         report_format=selected_format,
         language=selected_lang,
         notify_email=settings.email_to,
-        model=routing.research_primary_model or cfg.default_model,
         brain_tier=str(selected_brain_tier),
     )
 
@@ -143,7 +125,6 @@ def _handle_job_submission(
     report_format: str,
     language: str,
     notify_email: str,
-    model: str,
     brain_tier: str = "auto",
 ) -> None:
     try:
@@ -153,7 +134,6 @@ def _handle_job_submission(
             depth=depth,
             language=language,
             notify_email=notify_email,
-            model=model,
             report_format=report_format,
             brain_tier=brain_tier,
         )
@@ -169,4 +149,3 @@ def _handle_job_submission(
         st.warning(f"In Queue gespeichert (Direktstart-Hinweis: {exc})")
     except ResearchBotError as exc:
         st.error(f"Fehler beim Starten: {exc}")
-

@@ -16,9 +16,11 @@ from src.domain.models import (
     ResearchJob,
     ResearchPlan,
     ResearchReport,
+    SourceCitation,
     SubTopicFinding,
 )
-from src.research.gemini_client import ResearchLLMGateway
+from src.research.brain_gateway import ResearchLLMGateway
+from src.research.evidence_parser import merge_citations
 from src.research.report_formatter import (
     assemble_report_markdown,
     build_fallback_body,
@@ -88,12 +90,13 @@ def _build_synthesis_prompts(
     baseline_markdown: str,
     active_profile: DepthProfile,
     cfg: DomainConfig,
+    verification_markdown: str = "",
 ) -> tuple[str, str, bool]:
     """Rendert System- und User-Prompt für die Berichts-Synthese aus `DomainConfig`."""
     _fmt_key, fmt_preset = cfg.resolve_effective_format(
         job.topic,
         job.focus_instructions,
-        getattr(job, "report_format", "compact"),
+        job.report_format,
     )
     lang_name = "Deutsch" if job.language == "de" else "US English"
     max_f_chars = cfg.limits.max_finding_chars_in_synthesis
@@ -102,9 +105,13 @@ def _build_synthesis_prompts(
         for f in sorted(findings, key=lambda item: item.subtopic_index)
     ]
     max_b_chars = cfg.limits.max_baseline_chars_in_context
-    baseline_section = (
-        f"\nVoranalyse:\n{baseline_markdown[:max_b_chars]}\n" if baseline_markdown else ""
-    )
+    context_parts: list[str] = []
+    if baseline_markdown.strip():
+        context_parts.append(f"Deep-Voranalyse:\n{baseline_markdown.strip()[:max_b_chars]}")
+    if verification_markdown.strip():
+        context_parts.append(f"Kritische Gegenprüfung & Zusatzfakten:\n{verification_markdown.strip()[:max_b_chars]}")
+    baseline_section = ("\n" + "\n\n".join(context_parts) + "\n") if context_parts else ""
+
     focus_block = (
         f"Spezifische Fokus- & Formatvorgaben des Nutzers:\n{job.focus_instructions.strip()}"
         if job.focus_instructions.strip()
@@ -165,19 +172,26 @@ def synthesize_final_report(
     plan: ResearchPlan,
     findings: list[SubTopicFinding],
     baseline_markdown: str,
-    model_used: str,
     duration_seconds: int,
     on_action: Callable[[str], None] | None = None,
     profile: DepthProfile | None = None,
     domain_config: DomainConfig | None = None,
     warnings: list[str] | None = None,
+    verification_markdown: str = "",
+    extra_citations: list[SourceCitation] | None = None,
 ) -> ResearchReport:
     """Synthetisiert alle Teilbefunde in einen knackigen, formatgetreuen `ResearchReport`."""
     cfg = domain_config or load_default_domain_config()
     active_profile = profile or cfg.get_depth_profile(job.depth)
-    citations = collect_unique_citations(findings)
+    citations = merge_citations(collect_unique_citations(findings), extra_citations or [])
     sys_prompt, user_prompt, omit_wrapper = _build_synthesis_prompts(
-        job, plan, findings, baseline_markdown, active_profile, cfg
+        job=job,
+        plan=plan,
+        findings=findings,
+        baseline_markdown=baseline_markdown,
+        active_profile=active_profile,
+        cfg=cfg,
+        verification_markdown=verification_markdown,
     )
 
     if on_action is not None:
@@ -188,7 +202,6 @@ def synthesize_final_report(
             prompt=user_prompt,
             system_instruction=sys_prompt,
             schema_cls=_SynthesizedReportSchema,
-            prefer_deep=active_profile.prefer_deep_model,
         )
     except JobCancelledError:
         raise
@@ -228,7 +241,6 @@ def synthesize_final_report(
         key_takeaways=[t.strip() for t in synthesized.key_takeaways[:max_tk] if t.strip()],
         content_markdown=full_markdown,
         citations=citations,
-        model_used=model_used,
         duration_seconds=max(1, duration_seconds),
         created_at=datetime.now(UTC).isoformat(),
     )

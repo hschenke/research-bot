@@ -9,9 +9,9 @@ import sys
 
 from src.config.settings import load_app_settings
 from src.notifications.notifier import EmailNotifier
-from src.research.gemini_client import create_research_gateway, is_ai_brain_configured
+from src.research.brain_client import is_ai_brain_configured
+from src.research.brain_gateway import create_research_gateway
 from src.research.orchestrator import ResearchOrchestrator
-from src.research.web_fetcher import SafeWebFetcher
 from src.storage.factory import create_repository
 
 
@@ -44,37 +44,27 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def run_worker_cli(argv: list[str] | None = None) -> int:
-    """Führt einen einzelnen Job oder alle fälligen Warteschlangen-Jobs aus."""
+    """Führt einen einzelnen Job oder alle fälligen Warteschlangen-Jobs über AI-Brain aus."""
     _configure_logging()
     args = _parse_args(argv)
     logger = logging.getLogger("src.worker.cli_worker")
 
     settings = load_app_settings()
-    if not (is_ai_brain_configured() or settings.has_gemini_configured):
-        logger.error("Abbruch: Weder AI_BRAIN_KEY noch GEMINI_API_KEY ist gesetzt.")
+    if not is_ai_brain_configured():
+        logger.error("Abbruch: AI_BRAIN_KEY ist nicht gesetzt.")
         return 1
 
     repo = create_repository(settings, initialize=True)
-    domain_cfg = repo.get_domain_config()
-    routing = domain_cfg.model_routing if domain_cfg else None
     worker_id = f"gh-run-{os.getenv('GITHUB_RUN_ID', 'cli')}"
     gateway = None
-    fetcher = None
 
     try:
-        gateway = create_research_gateway(settings)
-        fetcher = SafeWebFetcher(
-            settings=settings,
-            enable_jina_reader=routing.enable_jina_reader if routing else True,
-            enable_browserbase=routing.enable_browserbase if routing else False,
-            brain=getattr(gateway, "brain", None),
-        )
+        gateway = create_research_gateway()
         notifier = EmailNotifier(settings)
         orchestrator = ResearchOrchestrator(
             settings=settings,
             repository=repo,
             llm_gateway=gateway,
-            web_fetcher=fetcher,
             notifier=notifier,
         )
 
@@ -96,9 +86,7 @@ def run_worker_cli(argv: list[str] | None = None) -> int:
             orchestrator.execute_job(job_id=current_id, worker_id=worker_id)
         return 0
     finally:
-        if fetcher is not None:
-            fetcher.close()
-        if gateway is not None and hasattr(gateway, "close"):
+        if gateway is not None:
             gateway.close()
         repo.close()
 

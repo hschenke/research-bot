@@ -34,6 +34,7 @@ _LEGACY_DEPTH_KEYS: tuple[str, ...] = (
     "deep_agent_name",
     "prefer_deep_model",
     "inter_step_pause_seconds",
+    "enable_deep_verification",
 )
 _LEGACY_LIMIT_KEYS: tuple[str, ...] = (
     "max_open_questions_per_followup",
@@ -46,6 +47,8 @@ _LEGACY_PROMPT_KEYS: tuple[str, ...] = (
     "investigator_quick_system_prompt",
     "investigator_quick_user_prompt",
     "deep_baseline_fallback_system_prompt",
+    "deep_verification_system_prompt",
+    "deep_verification_user_prompt",
 )
 
 
@@ -96,23 +99,30 @@ def _diff_nested_dicts(base: dict[str, Any], custom: dict[str, Any]) -> dict[str
 
 
 def sanitize_legacy_overrides(overrides: dict[str, Any]) -> dict[str, Any]:
-    """Bereinigt veraltete Konfigurationsschlüssel (Gemini, Routing, Multi-Pass, `exhaustive`)."""
+    """Bereinigt veraltete Konfigurationsschlüssel (`quick`→`fast`, `exhaustive`→`deep`, Legacy-Keys)."""
     cleaned = {k: v for k, v in overrides.items() if k not in _LEGACY_ROOT_KEYS}
-    if str(cleaned.get("default_depth") or "").strip().lower() == "exhaustive":
+    raw_default_depth = str(cleaned.get("default_depth") or "").strip().lower()
+    if raw_default_depth == "exhaustive":
         cleaned["default_depth"] = "deep"
+    elif raw_default_depth == "quick":
+        cleaned["default_depth"] = "fast"
 
     raw_profiles = cleaned.get("depth_profiles")
     if isinstance(raw_profiles, dict):
         next_profiles: dict[str, Any] = {}
         for depth_key, profile_val in raw_profiles.items():
-            if str(depth_key).strip().lower() == "exhaustive":
+            norm_key = str(depth_key).strip().lower()
+            if norm_key == "exhaustive":
+                continue
+            target_key = "fast" if norm_key == "quick" else norm_key
+            if target_key in next_profiles and norm_key == "quick":
                 continue
             if isinstance(profile_val, dict):
-                next_profiles[depth_key] = {
+                next_profiles[target_key] = {
                     k: v for k, v in profile_val.items() if k not in _LEGACY_DEPTH_KEYS
                 }
             else:
-                next_profiles[depth_key] = profile_val
+                next_profiles[target_key] = profile_val
         cleaned["depth_profiles"] = next_profiles
 
     raw_limits = cleaned.get("limits")

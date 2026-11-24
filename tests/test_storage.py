@@ -36,11 +36,10 @@ class TestSqlResearchRepository:
             depth=ResearchDepth.DEEP,
             language="de",
             notify_email="analyst@beispiel.de",
-            brain_tier="deep",
         )
         job = repo.create_job(req)
         assert job.status == JobStatus.QUEUED
-        assert job.brain_tier == "deep"
+        assert job.depth == ResearchDepth.DEEP
 
         assert repo.claim_job(job.id, worker_id="worker-1") is True
         assert repo.claim_job(job.id, worker_id="worker-2") is False
@@ -157,7 +156,7 @@ class TestSqlResearchRepository:
         assert repo.delete_jobs_by_status((JobStatus.CANCELLED, JobStatus.FAILED)) == 2
         repo.close()
 
-    def test_legacy_exhaustive_and_gemini_routing_overrides_migrate_gracefully(self) -> None:
+    def test_legacy_quick_exhaustive_and_gemini_routing_overrides_migrate_gracefully(self) -> None:
         executor = SqliteExecutor(":memory:")
         repo = SqlResearchRepository(executor)
         repo.initialize_schema()
@@ -167,6 +166,12 @@ class TestSqlResearchRepository:
         loaded_job = repo.get_job(job.id)
         assert loaded_job is not None
         assert loaded_job.depth == ResearchDepth.DEEP
+
+        quick_job = repo.create_job(ResearchRequest(topic="Legacy Quick-Auftrag", depth=ResearchDepth.FAST))
+        executor.execute("UPDATE research_jobs SET depth = 'quick' WHERE id = ?", (quick_job.id,))
+        loaded_quick = repo.get_job(quick_job.id)
+        assert loaded_quick is not None
+        assert loaded_quick.depth == ResearchDepth.FAST
 
         report = ResearchReport(
             job_id=job.id,
@@ -182,20 +187,22 @@ class TestSqlResearchRepository:
             created_at=datetime.now(UTC).isoformat(),
         )
         repo.mark_job_completed(job.id, report)
-        executor.execute("UPDATE research_reports SET depth = 'exhaustive' WHERE job_id = ?", (job.id,))
+        executor.execute("UPDATE research_reports SET depth = 'quick' WHERE job_id = ?", (job.id,))
         reports = repo.list_reports(limit=5)
         assert len(reports) == 1
-        assert reports[0].depth == ResearchDepth.DEEP
+        assert reports[0].depth == ResearchDepth.FAST
 
         legacy_overrides = {
-            "default_depth": "exhaustive",
+            "default_depth": "quick",
             "default_model": "gemini-3.5-flash-lite",
             "available_models": ["gemini-3.5-flash-lite"],
             "model_routing": {"max_rpm": 12, "enable_reddit_search": True},
             "depth_profiles": {
+                "quick": {"label": "Custom Fast", "enable_deep_verification": False},
                 "exhaustive": {"label": "Extrem", "estimated_duration_label": "> 60 Min."},
                 "deep": {"label": "Custom Deep", "single_pass": False, "followup_rounds": 2},
             },
+            "prompts": {"deep_verification_system_prompt": "alt"},
             "style": {"sources_heading_de": "## Historische Quellen"},
         }
         executor.execute(
@@ -203,7 +210,8 @@ class TestSqlResearchRepository:
             ("active_domain_overrides", json.dumps(legacy_overrides), datetime.now(UTC).isoformat()),
         )
         migrated_cfg = repo.get_domain_config()
-        assert migrated_cfg.default_depth == ResearchDepth.DEEP
+        assert migrated_cfg.default_depth == ResearchDepth.FAST
+        assert migrated_cfg.get_depth_profile(ResearchDepth.FAST).label == "Custom Fast"
         assert migrated_cfg.get_depth_profile(ResearchDepth.DEEP).label == "Custom Deep"
         assert migrated_cfg.style.sources_heading_de == "## Historische Quellen"
         repo.close()

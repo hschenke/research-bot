@@ -31,8 +31,10 @@ def _safe_json_loads(raw_json: str | None, fallback: Any) -> Any:
 
 
 def _parse_research_depth(raw_depth: Any) -> ResearchDepth:
-    """Konvertiert gespeicherte DB-Tiefen robust inkl. Abwärtskompatibilität für `exhaustive`."""
+    """Konvertiert gespeicherte DB-Tiefen robust inkl. Migration für `quick` und `exhaustive`."""
     normalized = str(raw_depth or "standard").strip().lower()
+    if normalized == "quick":
+        return ResearchDepth.FAST
     if normalized == "exhaustive":
         return ResearchDepth.DEEP
     try:
@@ -40,12 +42,6 @@ def _parse_research_depth(raw_depth: Any) -> ResearchDepth:
     except ValueError:
         logger.warning("Unbekannte Recherche-Tiefe '%s' in DB – verwende 'standard'.", raw_depth)
         return ResearchDepth.STANDARD
-
-
-def _parse_brain_tier(raw_tier: Any) -> str:
-    """Konvertiert gespeicherte DB-Tiers defensiv auf die gültige Positivliste."""
-    normalized = str(raw_tier or "auto").strip().lower()
-    return normalized if normalized in {"auto", "fast", "standard", "deep"} else "auto"
 
 
 def map_row_to_job(row: dict[str, Any]) -> ResearchJob:
@@ -65,7 +61,6 @@ def map_row_to_job(row: dict[str, Any]) -> ResearchJob:
         report_format=str(row.get("report_format") or "compact"),
         language=str(row.get("language") or "de"),
         notify_email=str(row.get("notify_email") or ""),
-        brain_tier=_parse_brain_tier(row.get("brain_tier")),
         status=JobStatus(str(row.get("status") or "queued")),
         phase=JobPhase(str(row.get("phase") or "queued")),
         progress_percent=int(row.get("progress_percent") or 0),

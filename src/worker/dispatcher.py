@@ -55,10 +55,10 @@ class JobDispatcher:
     def dispatch(self, job_id: str, depth: ResearchDepth | None = None) -> str:
         """
         Startet die Hintergrundverarbeitung:
-        - Im `AUTO`-Modus läuft `QUICK` (Schnellüberblick) direkt lokal ohne VM-Boot-Verzögerung.
-        - Längere Profile laufen über GitHub Actions (falls konfiguriert) mit lokalem Fallback.
+        - Im `AUTO`-Modus läuft `FAST` direkt lokal ohne Cloud-Boot-Verzögerung.
+        - `STANDARD` und `DEEP` laufen über GitHub Actions (falls konfiguriert) mit lokalem Fallback.
         """
-        if self._settings.worker_mode == WorkerMode.AUTO and depth == ResearchDepth.QUICK:
+        if self._settings.worker_mode == WorkerMode.AUTO and depth == ResearchDepth.FAST:
             runner = get_shared_local_runner(self._settings)
             runner.submit_job(job_id)
             return "Lokaler Turbo-Worker (Sofortstart ohne Cloud-Bootzeit)"

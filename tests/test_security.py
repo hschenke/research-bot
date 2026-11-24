@@ -59,14 +59,12 @@ class TestSanitizationAndValidation:
             depth=ResearchDepth.DEEP,
             language="de",
             notify_email="test@firma.de",
-            brain_tier="deep",
         )
         assert req.topic == "Quantencomputing Fortschritte 2026"
         assert req.depth == ResearchDepth.DEEP
-        assert req.brain_tier == "deep"
 
         with pytest.raises(InputValidationError):
-            validate_research_request(topic="Gültiges Thema", brain_tier="invalid; rm -rf")
+            validate_research_request(topic="Gültiges Thema", language="invalid")
 
 
 class TestAuthenticationAndSecretHygiene:

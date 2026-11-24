@@ -24,7 +24,6 @@ _EMAIL_DOMAIN_PATTERN = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 _CONTROL_CHARS_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\]]{1,500})\]\(([^)\s]{1,2048})\)")
 _FORMAT_KEY_PATTERN = re.compile(r"^[a-z0-9_]{2,40}$")
-_ALLOWED_BRAIN_TIERS: frozenset[str] = frozenset({"auto", "fast", "standard", "deep"})
 
 
 def strip_control_characters(value: str) -> str:
@@ -62,14 +61,6 @@ def validate_format_key(raw_format: str, fallback: str = "compact") -> str:
     return clean_fmt
 
 
-def validate_brain_tier(raw_tier: str | None, fallback: str = "auto") -> str:
-    """Validiert ein optionales job-spezifisches AI-Brain-Tier strikt per Positivliste."""
-    clean_tier = strip_control_characters(str(raw_tier or "")).strip().lower() or fallback
-    if clean_tier not in _ALLOWED_BRAIN_TIERS:
-        raise InputValidationError("Ungültiges AI-Brain Tier (erlaubt: auto, fast, standard, deep).")
-    return clean_tier
-
-
 def validate_research_request(
     topic: str,
     focus_instructions: str = "",
@@ -77,7 +68,6 @@ def validate_research_request(
     language: str = "de",
     notify_email: str = "",
     report_format: str = "compact",
-    brain_tier: str = "auto",
 ) -> ResearchRequest:
     """Validiert und bereinigt alle Eingabefelder für einen neuen Recherche-Auftrag."""
     clean_topic = strip_control_characters(topic).strip()
@@ -107,7 +97,6 @@ def validate_research_request(
         report_format=validate_format_key(report_format),
         language=clean_lang,
         notify_email=validate_email_address(notify_email),
-        brain_tier=validate_brain_tier(brain_tier),
     )
 
 
@@ -135,7 +124,6 @@ def sanitize_display_url(raw_url: str) -> str:
     if parsed.scheme.lower() not in ALLOWED_URL_SCHEMES or not parsed.netloc:
         return "#"
 
-    # Schutz vor Attribut-Ausbruch in HTML href="..."
     return (
         cleaned.replace('"', "%22")
         .replace("'", "%27")

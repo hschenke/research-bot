@@ -10,12 +10,12 @@
 
 ## Architektur & Clean Code Standards (Strikte Pflicht)
 - **Frühzeitige Modularisierung**: Dateien kompakt halten (Ziel: < 200 Zeilen pro Modul), Funktionen klein halten (Ziel: max. 20–30 Zeilen, SRP, Guard Clauses statt tiefer Verschachtelung).
-- **100 % AI-Brain & Single-Pass**: Sämtliche LLM-, Websearch- und Extraktions-Aufrufe laufen ausschließlich über das zentrale `ai_brain` (`AI_BRAIN_KEY`) im schnellen Single-Pass (kein Multi-Pass-Loop, kein lokales Modell-/Tool-Routing).
+- **100 % AI-Brain & 1:1 Modus-Verschmelzung**: Sämtliche LLM-, Websearch- und Extraktions-Aufrufe laufen ausschließlich über das zentrale `ai_brain` (`AI_BRAIN_KEY`); die Modi `Fast`, `Standard` und `Deep` mappen 1:1 auf die AI-Brain-Tiers (`fast` / `standard` / `deep`) ohne Per-Subtopic Multi-Pass-Loops oder lokales Modell-/Tool-Routing.
 - **Strikte Schichten-Trennung**:
   1. `src/domain`: Reine, unveränderliche Datenmodelle, Enums und typisierte Exceptions.
   2. `src/security`: Input-/YAML-Whitelist-Validierung, URL/Markdown-Sanitization, HMAC-Auth & Brute-Force-Schutz.
   3. `src/storage`: `SqlExecutor`-Abstraktion + einheitliches `SqlResearchRepository` ohne dupliziertes SQL für SQLite & Turso (Hrana v2 HTTPS).
-  4. `src/research`: Schlankes `BrainResearchGateway`, Planner, Single-Pass Investigator (+ Deep Baseline & Global Fact-Check), Synthesizer & Checkpoint-fähiger Orchestrator.
+  4. `src/research`: Schlankes `BrainResearchGateway`, Planner, Single-Pass Investigator (+ Geo-Smart Maps), Global Fact-Enricher (Gap-Audit + parallele Detail-Welle), Synthesizer & Checkpoint-fähiger Orchestrator.
   5. `src/worker`: Entkoppelte Hintergrund-Ausführung via GitHub Actions `workflow_dispatch` + Watchdog-Cron sowie lokaler `ThreadPoolExecutor` Fallback.
   6. `src/notifications`: Sicheres HTML-E-Mail-Rendering & Versand via Resend / SMTP.
   7. `src/ui`: Reine Streamlit-Präsentationsschicht ohne Geschäfts-, DB- oder Netzwerklogik.

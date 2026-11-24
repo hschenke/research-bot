@@ -1,4 +1,4 @@
-"""Orchestrator: Steuert Single-Pass-Recherchen über AI-Brain inkl. Deep-Boost, Live-Status & Resume."""
+"""Orchestrator: Steuert Recherchen mit 1:1 AI-Brain-Tier-Bindung (`fast`/`standard`/`deep`)."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from typing import Protocol
 
 from src.config.constants import (
     AUTO_RESUME_COOLDOWN_SECONDS,
+    FAST_RESUME_COOLDOWN_SECONDS,
     HEARTBEAT_INTERVAL_SECONDS,
     MAX_AUTO_JOB_RESUMES,
-    QUICK_RESUME_COOLDOWN_SECONDS,
 )
 from src.config.domain_loader import render_prompt_template
 from src.config.settings import AppSettings
@@ -29,7 +29,8 @@ from src.domain.models import (
 from src.research.brain_client import is_quota_error, sleep_with_cancel_check
 from src.research.brain_gateway import ResearchLLMGateway
 from src.research.evidence_parser import extract_inline_citations
-from src.research.investigator import build_focus_context, run_deep_verification
+from src.research.fact_enricher import run_global_fact_enrichment
+from src.research.investigator import build_focus_context, has_local_place_intent
 from src.research.planner import create_research_plan, resolve_max_subtopics
 from src.research.subtopic_runner import execute_subtopics_batch
 from src.research.synthesizer import synthesize_final_report
@@ -57,7 +58,7 @@ def _calculate_elapsed_seconds(started_at_iso: str | None) -> int:
 
 
 class ResearchOrchestrator:
-    """Führt Recherche-Aufträge absturzsicher, checkpoint-fähig und strikt im Single-Pass aus."""
+    """Führt Recherche-Aufträge absturzsicher, checkpoint-fähig und im 1:1 AI-Brain-Tier aus."""
 
     def __init__(
         self,
@@ -156,8 +157,8 @@ class ResearchOrchestrator:
         exc: Exception,
     ) -> None:
         wait_sec = (
-            QUICK_RESUME_COOLDOWN_SECONDS
-            if job.depth == ResearchDepth.QUICK
+            FAST_RESUME_COOLDOWN_SECONDS
+            if job.depth == ResearchDepth.FAST
             else AUTO_RESUME_COOLDOWN_SECONDS * attempt_no
         )
         logger.warning("Job '%s' temporäre Störung (%s) – Auto-Resume %d/%d...", job.id, exc, attempt_no, max_resumes)
@@ -186,7 +187,7 @@ class ResearchOrchestrator:
                 cancel_check=lambda: self._check_alive(job.id),
                 on_action=lambda msg: self._repo.update_live_action(job.id, msg),
                 language=job.language,
-                tier_override=job.brain_tier,
+                tier=job.depth.value,
             )
         return self._llm
 
@@ -224,26 +225,26 @@ class ResearchOrchestrator:
             domain_config=domain_config,
         )
 
-        verification_md = ""
-        if profile.enable_deep_verification and findings and not fmt_preset.omit_wrapper_sections:
-            verification_md, verif_cites = self._run_verification_step(
-                job, findings, llm, domain_config
+        enrichment_md = ""
+        if profile.max_enrichment_queries > 0 and findings and not fmt_preset.omit_wrapper_sections:
+            enrichment_md, enrich_cites = self._run_enrichment_step(
+                job, findings, profile, llm, domain_config
             )
-            extra_citations.extend(verif_cites)
+            extra_citations.extend(enrich_cites)
 
         self._check_alive(job.id)
         is_partial = len(findings) < len(plan.subtopics)
         synth_log = (
             f"Erstelle Teilergebnis-Bericht ({len(findings)}/{len(plan.subtopics)} Teilgebiete ausgewertet)..."
             if is_partial
-            else "Synthetisiere kompakten Bericht und Quellenverzeichnis..."
+            else "Synthetisiere detailreichen Bericht und Quellenverzeichnis..."
         )
         self._repo.update_progress(
             job_id=job.id,
             phase=JobPhase.SYNTHESIZING,
             progress_percent=90,
             message=synth_log,
-            live_status_override="✍️ Verdichte Ergebnisse in einen knackigen Bericht...",
+            live_status_override="✍️ Verdichte alle erhobenen Fakten in den Bericht...",
         )
 
         refreshed_job = self._repo.get_job(job.id) or job
@@ -254,7 +255,7 @@ class ResearchOrchestrator:
             plan=plan,
             findings=findings,
             baseline_markdown=baseline_md,
-            verification_markdown=verification_md,
+            verification_markdown=enrichment_md,
             extra_citations=extra_citations,
             duration_seconds=_calculate_elapsed_seconds(refreshed_job.started_at),
             on_action=lambda msg: self._repo.update_live_action(job.id, msg),
@@ -283,8 +284,8 @@ class ResearchOrchestrator:
             job_id=job.id,
             phase=JobPhase.PLANNING,
             progress_percent=8,
-            message=f"Erstelle Recherche-Plan (bis zu {max_subtopics} Teilgebiete)...",
-            live_status_override=f"🧠 Entwerfe schlanke Suchstrategie (max. {max_subtopics} Fokusfragen)...",
+            message=f"Erstelle Recherche-Plan ({profile.label}, bis zu {max_subtopics} Teilgebiete)...",
+            live_status_override=f"🧠 Entwerfe Suchstrategie (max. {max_subtopics} Fokusfragen)...",
         )
         plan = create_research_plan(gateway, job, profile, domain_config=domain_config)
         self._check_alive(job.id)
@@ -313,12 +314,20 @@ class ResearchOrchestrator:
             domain_config.prompts.deep_baseline_prompt,
             {"topic": job.topic, "focus_block": build_focus_context(job, domain_config)},
         )
-        clean_query = " ".join(job.topic.split())[:220]
+        clean_query = " ".join(job.topic.split())[:135]
+        prefer_maps = has_local_place_intent(job.topic, job.focus_instructions)
         try:
-            baseline = gateway.generate_grounded(
-                prompt=clean_query,
-                system_instruction=f"{sys_base}\n\n{task_brief}",
-            )
+            try:
+                baseline = gateway.generate_grounded(
+                    prompt=clean_query,
+                    system_instruction=f"{sys_base}\n\n{task_brief}",
+                    prefer_maps=prefer_maps,
+                )
+            except TypeError:
+                baseline = gateway.generate_grounded(
+                    prompt=clean_query,
+                    system_instruction=f"{sys_base}\n\n{task_brief}",
+                )
         except JobCancelledError:
             raise
         except ResearchBotError as exc:
@@ -329,26 +338,29 @@ class ResearchOrchestrator:
         self._repo.save_baseline_checkpoint(job.id, baseline.text)
         return baseline.text, extract_inline_citations(baseline)
 
-    def _run_verification_step(
+    def _run_enrichment_step(
         self,
         job: ResearchJob,
         findings: list[SubTopicFinding],
+        profile: DepthProfile,
         gateway: ResearchLLMGateway,
         domain_config: DomainConfig,
     ) -> tuple[str, list[SourceCitation]]:
         self._repo.update_progress(
             job_id=job.id,
             phase=JobPhase.GAP_ANALYSIS,
-            progress_percent=84,
-            message="Führe Deep-Fact-Check & Gegenprüfung über AI-Brain aus...",
-            live_status_override="🛡️ AI-Brain prüft Widersprüche, Gegenpositionen & Kennzahlen...",
+            progress_percent=82,
+            message="Prüfe Vollständigkeit & ergänze fehlende Detaildaten (Bewertungen, Preise, Adressen)...",
+            live_status_override="🔍 AI-Brain ergänzt fehlende Detailfakten & Kennzahlen...",
         )
-        return run_deep_verification(
+        return run_global_fact_enrichment(
             gateway=gateway,
             job=job,
             findings=findings,
+            profile=profile,
             domain_config=domain_config,
             on_heartbeat=lambda: self._check_alive(job.id),
+            on_action=lambda msg: self._repo.update_live_action(job.id, msg),
         )
 
     def _send_notification_if_configured(self, job_id: str, report: ResearchReport) -> None:

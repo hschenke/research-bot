@@ -14,14 +14,6 @@ from src.security.sanitization import validate_research_request
 from src.storage.base_repository import ResearchRepository
 from src.worker.dispatcher import JobDispatcher
 
-_BRAIN_TIER_OPTIONS: tuple[str, ...] = ("auto", "fast", "standard", "deep")
-_BRAIN_TIER_LABELS: dict[str, str] = {
-    "auto": "Auto (App-Option)",
-    "fast": "Fast",
-    "standard": "Standard",
-    "deep": "Deep",
-}
-
 
 def render_new_research_view(
     settings: AppSettings,
@@ -29,7 +21,7 @@ def render_new_research_view(
     role: AuthRole,
     domain_config: DomainConfig | None = None,
 ) -> None:
-    """Rendert das schlanke Eingabeformular mit Format-, Depth-, AI-Brain-Tier- und Sprachauswahl."""
+    """Rendert das schlanke Eingabeformular mit Format-, Modus- (1:1 AI-Brain-Tier) und Sprachauswahl."""
     cfg = domain_config or repository.get_domain_config() or load_default_domain_config()
 
     if role != AuthRole.ADMIN:
@@ -57,12 +49,12 @@ def render_new_research_view(
         )
         focus_instructions = st.text_area(
             "🎯 Fokus & Constraints (optional)",
-            placeholder="z. B. Fokus auf Wasserqualität & Anfahrt, kein Fließtext...",
+            placeholder="z. B. Fokus auf Bewertungen, Durchschnittspreise & Adresse, kein Fließtext...",
             height=80,
             max_chars=2000,
         )
 
-        col_fmt, col_depth, col_tier, col_lang = st.columns([1.2, 1.15, 1.25, 0.8])
+        col_fmt, col_depth, col_lang = st.columns([1.3, 1.3, 0.9])
         with col_fmt:
             selected_format = st.selectbox(
                 "📐 Format",
@@ -72,18 +64,11 @@ def render_new_research_view(
             )
         with col_depth:
             selected_depth = st.selectbox(
-                "⚡ Depth",
+                "⚡ Modus",
                 options=depth_options,
                 index=default_depth_idx,
                 format_func=lambda d: cfg.get_depth_profile(d).label,
-            )
-        with col_tier:
-            selected_brain_tier = st.selectbox(
-                "🧠 AI-Brain Tier",
-                options=list(_BRAIN_TIER_OPTIONS),
-                index=0,
-                format_func=lambda t: _BRAIN_TIER_LABELS[t],
-                key="new_research_brain_tier",
+                help="Steuert Recherche-Tiefe und AI-Brain Tier 1:1 (Fast / Standard / Deep).",
             )
         with col_lang:
             selected_lang = st.selectbox(
@@ -112,7 +97,6 @@ def render_new_research_view(
         report_format=selected_format,
         language=selected_lang,
         notify_email=settings.email_to,
-        brain_tier=str(selected_brain_tier),
     )
 
 
@@ -125,7 +109,6 @@ def _handle_job_submission(
     report_format: str,
     language: str,
     notify_email: str,
-    brain_tier: str = "auto",
 ) -> None:
     try:
         validated = validate_research_request(
@@ -135,7 +118,6 @@ def _handle_job_submission(
             language=language,
             notify_email=notify_email,
             report_format=report_format,
-            brain_tier=brain_tier,
         )
         job = repository.create_job(validated)
         dispatcher = JobDispatcher(settings)

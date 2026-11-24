@@ -1,4 +1,4 @@
-"""Schlanke AI-Brain-Gateway-Schicht: Einzige KI- & Websearch-Schnittstelle des Research-Bots."""
+"""Schlanke AI-Brain-Gateway-Schicht: 1:1 Tier-Verschmelzung (`fast`/`standard`/`deep`)."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ class GroundedGeneration:
 
 
 class ResearchLLMGateway(Protocol):
-    """Abstrakte KI-Schnittstelle für Planung, Single-Pass-Webrecherche und Synthese."""
+    """Abstrakte KI-Schnittstelle für Planung, Web-Recherche, Detail-Enrichment und Synthese."""
 
     def generate_structured(
         self,
@@ -47,13 +47,15 @@ class ResearchLLMGateway(Protocol):
         self,
         prompt: str,
         system_instruction: str,
+        *,
+        prefer_maps: bool = False,
     ) -> GroundedGeneration: ...
 
 
 def create_research_gateway(
     *,
     brain: Any | None = None,
-    tier_override: str | None = None,
+    tier: str = "standard",
     cancel_check: Callable[[], None] | None = None,
     on_action: Callable[[str], None] | None = None,
     language: str = "de",
@@ -66,7 +68,7 @@ def create_research_gateway(
     try:
         return BrainResearchGateway(
             brain=brain,
-            tier_override=tier_override,
+            tier=tier,
             cancel_check=cancel_check,
             on_action=on_action,
             language=language,
@@ -78,24 +80,24 @@ def create_research_gateway(
 
 
 class BrainResearchGateway:
-    """Erfüllt `ResearchLLMGateway` ausschließlich über das zentrale `ai_brain`-Framework."""
+    """Erfüllt `ResearchLLMGateway` ausschließlich über `ai_brain` mit 1:1 Tier-Bindung."""
 
     def __init__(
         self,
         *,
         brain: Any | None = None,
-        tier_override: str | None = None,
+        tier: str = "standard",
         cancel_check: Callable[[], None] | None = None,
         on_action: Callable[[str], None] | None = None,
         language: str = "de",
         owns_brain: bool | None = None,
         shared_warnings: list[str] | None = None,
         shared_lock: threading.Lock | None = None,
-        cached_call_options: tuple[str, bool | None, bool | None] | None = None,
+        cached_call_options: tuple[str, bool, bool | None] | None = None,
     ) -> None:
         self._brain = brain if brain is not None else connect_ai_brain(caller=BRAIN_CALLER_NAME)
         self._owns_brain = (brain is None) if owns_brain is None else owns_brain
-        self._tier_override = normalize_brain_tier(tier_override)
+        self._tier = normalize_brain_tier(tier)
         self._cancel_check = cancel_check
         self._on_action = on_action
         self._language = language
@@ -108,8 +110,8 @@ class BrainResearchGateway:
         return self._brain
 
     @property
-    def tier_override(self) -> str:
-        return self._tier_override
+    def tier(self) -> str:
+        return self._tier
 
     def for_job(
         self,
@@ -117,14 +119,14 @@ class BrainResearchGateway:
         cancel_check: Callable[[], None] | None = None,
         on_action: Callable[[str], None] | None = None,
         language: str | None = None,
-        tier_override: str | None = None,
+        tier: str | None = None,
     ) -> BrainResearchGateway:
-        """Erzeugt eine leichtgewichtige Job-Sicht mit geteilter Brain-Verbindung."""
-        eff_override = self._tier_override if tier_override is None else normalize_brain_tier(tier_override)
-        reuse_cache = self._cached_call_options if eff_override == self._tier_override else None
+        """Erzeugt eine leichtgewichtige Job-Sicht mit geteilter Brain-Verbindung und 1:1 Tier."""
+        eff_tier = self._tier if tier is None else normalize_brain_tier(tier)
+        reuse_cache = self._cached_call_options if eff_tier == self._tier else None
         return BrainResearchGateway(
             brain=self._brain,
-            tier_override=eff_override,
+            tier=eff_tier,
             cancel_check=cancel_check or self._cancel_check,
             on_action=on_action if on_action is not None else self._on_action,
             language=language or self._language,
@@ -146,13 +148,11 @@ class BrainResearchGateway:
         if self._cancel_check is not None:
             self._cancel_check()
 
-    def _get_call_options(self) -> tuple[str, bool | None, bool | None]:
-        """Cached Policy-Auflösung pro Job-Lauf, um wiederholte Turso-Roundtrips zu sparen."""
+    def _get_call_options(self) -> tuple[str, bool, bool | None]:
+        """Cached Policy-Auflösung (`allow_paid`, `maps_mode`) einmalig pro Job-Lauf."""
         with self._lock:
             if self._cached_call_options is None:
-                self._cached_call_options = resolve_brain_call_options(
-                    self._brain, self._tier_override
-                )
+                self._cached_call_options = resolve_brain_call_options(self._brain, self._tier)
             return self._cached_call_options
 
     def _record_warnings(self, warnings: Sequence[str]) -> None:
@@ -225,10 +225,16 @@ class BrainResearchGateway:
         self,
         prompt: str,
         system_instruction: str,
+        *,
+        prefer_maps: bool = False,
     ) -> GroundedGeneration:
-        """Führt einen Single-Pass-Aufruf via `brain.ask(...)` mit `generate_text`-Fallback aus."""
+        """Führt eine web-gestützte Anfrage via `brain.ask(...)` mit Geo-Smart Maps & Fallback aus."""
         self._check_cancelled()
         eff_tier, eff_paid, eff_maps = self._get_call_options()
+        # Respektiert explizites `maps_mode="off"` (`False`) und `"always"` (`True`);
+        # bei `"auto"` (`None`) aktiviert `prefer_maps=True` Google Maps für Orts-/Gastro-/Hotel-Anfragen.
+        resolved_maps = True if (eff_maps is None and prefer_maps) else eff_maps
+
         self._emit_action(f"🧠 AI-Brain Web-Recherche ({eff_tier})...")
         ask_kwargs: dict[str, Any] = {
             "tier": eff_tier,
@@ -237,8 +243,8 @@ class BrainResearchGateway:
             "allow_paid": eff_paid,
             "on_action": self._on_action,
         }
-        if eff_maps is not None:
-            ask_kwargs["use_maps"] = eff_maps
+        if resolved_maps is not None:
+            ask_kwargs["use_maps"] = resolved_maps
 
         try:
             res = self._brain.ask(prompt, **ask_kwargs)

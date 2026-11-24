@@ -1,4 +1,4 @@
-"""Tests für reine AI-Brain-Integration (Gateway, Single-Pass, Deep Boost, Worker & UI)."""
+"""Tests für reine AI-Brain-Integration (1:1 Tier-Bindung, Geo-Smart Maps, Fact-Enrichment & UI)."""
 
 from __future__ import annotations
 
@@ -17,11 +17,13 @@ from ai_brain.exceptions import BrainProviderError
 from pydantic import BaseModel
 from src.config.settings import AppSettings
 from src.domain.enums import AuthRole, JobStatus, ResearchDepth
-from src.domain.exceptions import InputValidationError, LLMProviderError
-from src.domain.models import ResearchRequest
+from src.domain.exceptions import LLMProviderError
+from src.domain.models import ResearchRequest, SubTopicPlan
+from src.research.brain_client import normalize_brain_tier
 from src.research.brain_gateway import BrainResearchGateway, create_research_gateway
+from src.research.investigator import build_clean_search_query, has_local_place_intent
 from src.research.orchestrator import ResearchOrchestrator
-from src.security.sanitization import validate_brain_tier, validate_research_request
+from src.security.sanitization import validate_research_request
 from src.storage.executor import SqliteExecutor
 from src.storage.repository import SqlResearchRepository
 from src.worker.cli_worker import run_worker_cli
@@ -36,14 +38,20 @@ class _SampleSchema(BaseModel):
 class _FakeBrain:
     """Deterministisches AI-Brain-Double für schnelle, netzwerkfreie Tests."""
 
-    def __init__(self, policy: AppBrainPolicy | None = None, subtopic_count: int = 2) -> None:
+    def __init__(
+        self,
+        policy: AppBrainPolicy | None = None,
+        subtopic_count: int = 2,
+        enrichment_queries: list[str] | None = None,
+    ) -> None:
         self.policy = policy or AppBrainPolicy(
-            llm_tier=BrainTier.DEEP,
+            llm_tier=BrainTier.STANDARD,
             search_tier=BrainTier.STANDARD,
             maps_mode="auto",
             allow_paid=False,
         )
         self.subtopic_count = subtopic_count
+        self.enrichment_queries = enrichment_queries if enrichment_queries is not None else []
         self.backend_name = "Turso Cloud (test-brain)"
         self.closed = False
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -82,7 +90,7 @@ class _FakeBrain:
         )
         return BrainGenerationResult(
             text="Synthetisierte Faktenantwort.",
-            tier=BrainTier.DEEP,
+            tier=BrainTier.STANDARD,
             model_used="brain-text-free",
             citations=[
                 BrainCitation(url="https://example.org/text", title="Text Quelle", snippet="Beleg"),
@@ -116,7 +124,7 @@ class _FakeBrain:
                 {
                     "title": f"Teilgebiet {idx}",
                     "guiding_question": f"Was sind die Kernfakten zu Aspekt {idx}?",
-                    "search_queries": [f"thema aspekt {idx} kennzahlen"],
+                    "search_queries": [f"thema aspekt {idx} kennzahlen", f"zweite query {idx}"],
                 }
                 for idx in range(1, self.subtopic_count + 1)
             ]
@@ -129,6 +137,16 @@ class _FakeBrain:
                     }
                 ),
                 "brain-planner-free",
+            )
+        if "enrichment_queries" in schema_cls.model_fields:
+            return (
+                schema_cls.model_validate(
+                    {
+                        "missing_details_summary": "Fehlende Bewertungen, Durchschnittspreise und Adressen.",
+                        "enrichment_queries": list(self.enrichment_queries),
+                    }
+                ),
+                "brain-gap-audit-free",
             )
         if "body_markdown" in schema_cls.model_fields:
             return (
@@ -170,8 +188,8 @@ class _FakeBrain:
             )
         )
         return BrainGenerationResult(
-            text="- **Fakt 1**: Verifizierte Quelle ([Beispiel](https://example.org/a)).",
-            tier=BrainTier.DEEP,
+            text="- **El Portal**: 4,6/5 Sterne, Ø 35–45 € p. P., Calle Bilbao 2, Alicante ([Maps](https://example.org/a)).",
+            tier=BrainTier.STANDARD,
             model_used="brain-ask-free",
             citations=[
                 BrainCitation(url="https://example.org/a", title="Beispiel A", snippet="Snippet A"),
@@ -185,9 +203,9 @@ class _FakeBrain:
 
 
 class TestBrainGatewayAndFactory:
-    def test_auto_tier_defaults_and_citation_sanitization(self) -> None:
+    def test_direct_tier_binding_geo_smart_maps_and_citation_sanitization(self) -> None:
         brain = _FakeBrain()
-        gw = BrainResearchGateway(brain=brain)
+        gw = BrainResearchGateway(brain=brain, tier="standard")
 
         text_res = gw.generate_text("Prompt Text", system_instruction="Sys Text")
         assert text_res.text == "Synthetisierte Faktenantwort."
@@ -196,20 +214,31 @@ class TestBrainGatewayAndFactory:
         struct_res = gw.generate_structured("Prompt Struct", "Sys Struct", _SampleSchema)
         assert struct_res == _SampleSchema(title="Strukturiert", score=95)
 
-        grounded_res = gw.generate_grounded("Saubere Suchanfrage", "Sys Ask")
-        assert [c.url for c in grounded_res.citations] == ["https://example.org/a"]
+        grounded_plain = gw.generate_grounded("Saubere Suchanfrage", "Sys Ask", prefer_maps=False)
+        assert [c.url for c in grounded_plain.citations] == ["https://example.org/a"]
 
-        by_action = {name: kwargs for name, kwargs in brain.calls}
-        assert by_action["generate_text"]["tier"] == "auto"
-        assert by_action["generate_text"]["allow_paid"] is None
-        assert by_action["generate_structured"]["tier"] == "auto"
-        assert by_action["generate_structured"]["allow_paid"] is None
-        assert by_action["ask"]["tier"] == "auto"
-        assert by_action["ask"]["allow_paid"] is None
-        assert by_action["ask"]["use_maps"] is None
+        grounded_local = gw.generate_grounded("Tapas Bars Alicante Adresse", "Sys Ask", prefer_maps=True)
+        assert grounded_local.text
 
-    def test_job_tier_override_caches_policy_and_respects_budget_and_maps(self) -> None:
-        brain_free = _FakeBrain(
+        # Policy darf nur einmal pro Gateway-Instanz geladen werden (Caching)
+        policy_calls = [n for n, _ in brain.calls if n == "get_app_policy"]
+        assert len(policy_calls) == 1
+
+        text_call = [k for n, k in brain.calls if n == "generate_text"][0]
+        struct_call = [k for n, k in brain.calls if n == "generate_structured"][0]
+        ask_calls = [k for n, k in brain.calls if n == "ask"]
+
+        assert text_call["tier"] == "standard"
+        assert text_call["allow_paid"] is False
+        assert struct_call["tier"] == "standard"
+        assert struct_call["allow_paid"] is False
+        assert ask_calls[0]["tier"] == "standard"
+        assert ask_calls[0]["use_maps"] is None
+        # Geo-Smart: maps_mode='auto' + prefer_maps=True -> use_maps=True
+        assert ask_calls[1]["use_maps"] is True
+
+    def test_maps_off_and_always_override_geo_smart_and_respect_paid_policy(self) -> None:
+        brain_off = _FakeBrain(
             policy=AppBrainPolicy(
                 llm_tier=BrainTier.DEEP,
                 search_tier=BrainTier.STANDARD,
@@ -217,39 +246,34 @@ class TestBrainGatewayAndFactory:
                 allow_paid=False,
             )
         )
-        gw_fast = BrainResearchGateway(brain=brain_free, tier_override="Fast")
-        gw_fast.generate_structured("Plan", "Sys", _SampleSchema)
-        gw_fast.generate_grounded("Suche", "Sys")
-        gw_fast.generate_text("Text", "Sys")
+        gw_fast = BrainResearchGateway(brain=brain_off, tier="Fast")
+        gw_fast.generate_grounded("Tapas Bars Alicante", "Sys", prefer_maps=True)
 
-        # Policy darf nur einmal pro Job geladen werden (kein wiederholter DB-Roundtrip)
-        policy_calls = [n for n, _ in brain_free.calls if n == "get_app_policy"]
-        assert len(policy_calls) == 1
-
-        ask_call = [k for n, k in brain_free.calls if n == "ask"][0]
-        assert ask_call["tier"] == "fast"
-        assert ask_call["allow_paid"] is False
-        assert ask_call["use_maps"] is False
+        ask_off = [k for n, k in brain_off.calls if n == "ask"][0]
+        assert ask_off["tier"] == "fast"
+        assert ask_off["allow_paid"] is False
+        # Explizites maps_mode='off' darf NIEMALS durch prefer_maps=True ausgehebelt werden
+        assert ask_off["use_maps"] is False
 
         brain_paid = _FakeBrain(
             policy=AppBrainPolicy(
-                llm_tier=BrainTier.DEEP,
-                search_tier=BrainTier.STANDARD,
+                llm_tier=BrainTier.FAST,
+                search_tier=BrainTier.FAST,
                 maps_mode="always",
                 allow_paid=True,
             )
         )
-        gw_std = BrainResearchGateway(brain=brain_paid, tier_override="standard")
-        gw_std.generate_grounded("Suche München", "Sys")
+        gw_deep = BrainResearchGateway(brain=brain_paid, tier="deep")
+        gw_deep.generate_grounded("Quantenkryptographie", "Sys", prefer_maps=False)
         ask_paid = [k for n, k in brain_paid.calls if n == "ask"][0]
-        assert ask_paid["tier"] == "standard"
+        assert ask_paid["tier"] == "deep"
         assert ask_paid["allow_paid"] is True
         assert ask_paid["use_maps"] is True
 
-    def test_override_fails_closed_to_free_and_ask_falls_back_to_generate_text(self) -> None:
+    def test_policy_error_fails_closed_to_free_and_ask_falls_back_to_generate_text(self) -> None:
         brain = _FakeBrain()
         brain.get_app_policy = MagicMock(side_effect=RuntimeError("Turso timeout"))  # type: ignore[method-assign]
-        gw = BrainResearchGateway(brain=brain, tier_override="fast")
+        gw = BrainResearchGateway(brain=brain, tier="fast")
         gw.generate_text("Prompt", "Sys")
         text_call = [k for n, k in brain.calls if n == "generate_text"][0]
         assert text_call["tier"] == "fast"
@@ -263,14 +287,20 @@ class TestBrainGatewayAndFactory:
         with pytest.raises(LLMProviderError, match="AI-Brain Strukturanalyse fehlgeschlagen"):
             gw.generate_structured("Prompt", "Sys", _SampleSchema)
 
-    def test_create_research_gateway_requires_ai_brain_key(self) -> None:
+    def test_create_research_gateway_requires_ai_brain_key_and_normalizes_legacy_tiers(self) -> None:
+        assert normalize_brain_tier("quick") == "fast"
+        assert normalize_brain_tier("exhaustive") == "deep"
+        assert normalize_brain_tier("Standard") == "standard"
+        assert normalize_brain_tier("unknown") == "standard"
+
         fake_brain = _FakeBrain()
         with (
             patch("src.research.brain_gateway.is_ai_brain_configured", return_value=True),
             patch("src.research.brain_gateway.connect_ai_brain", return_value=fake_brain),
         ):
-            gw = create_research_gateway()
+            gw = create_research_gateway(tier="deep")
             assert isinstance(gw, BrainResearchGateway)
+            assert gw.tier == "deep"
             gw.close()
             assert fake_brain.closed is True
 
@@ -281,69 +311,126 @@ class TestBrainGatewayAndFactory:
             create_research_gateway()
 
 
-class TestSinglePassAndDeepResearchPipeline:
-    def test_standard_uses_pure_single_pass_and_clean_search_queries(self) -> None:
-        assert validate_brain_tier("Fast") == "fast"
-        assert validate_brain_tier("") == "auto"
-        with pytest.raises(InputValidationError):
-            validate_brain_tier("ultra")
+class TestSinglePassAndEnrichmentPipeline:
+    def test_clean_search_query_never_glues_multiple_queries_and_preserves_focus_hints(self) -> None:
+        sub = SubTopicPlan(
+            index=1,
+            title="Altstadt & Zentrum",
+            guiding_question="Welche Tapas Bars lohnen sich?",
+            search_queries=[
+                "beste Tapas Bars Alicante Altstadt",
+                "zweite ueberfluessige Query die nicht angeklebt werden darf",
+            ],
+        )
+        q = build_clean_search_query(
+            "Die besten Tapas Bars in Alicante",
+            sub,
+            focus_instructions="mit Bewertung, Durchschnittspreis und Adresse",
+        )
+        assert "beste Tapas Bars Alicante Altstadt" in q
+        assert "ueberfluessige" not in q
+        assert "Adresse" in q
+        assert "Bewertung" in q
+        assert len(q) <= 135
 
+        assert has_local_place_intent("Die besten Tapas Bars in Alicante") is True
+        assert has_local_place_intent("Hotels am Gardasee", "mit Adresse") is True
+        assert has_local_place_intent("Quantenkryptographie 2026") is False
+
+    def test_fast_mode_is_pure_single_pass_bound_to_fast_tier(self) -> None:
         req = validate_research_request(
             topic="Festkörperbatterien 2026",
-            depth=ResearchDepth.STANDARD,
-            brain_tier="fast",
+            depth=ResearchDepth.FAST,
         )
         repo = SqlResearchRepository(SqliteExecutor(":memory:"))
         repo.initialize_schema()
         job = repo.create_job(req)
 
-        brain = _FakeBrain(subtopic_count=5)
+        brain = _FakeBrain(subtopic_count=3, enrichment_queries=["sollte nicht laufen"])
         gw = BrainResearchGateway(brain=brain)
-        orchestrator = ResearchOrchestrator(AppSettings(), repo, gw)
-        report = orchestrator.execute_job(job.id, worker_id="single-pass-worker")
+        report = ResearchOrchestrator(AppSettings(), repo, gw).execute_job(job.id, worker_id="fast-worker")
+
+        assert report is not None
+        struct_calls = [k for n, k in brain.calls if n == "generate_structured"]
+        ask_calls = [k for n, k in brain.calls if n == "ask"]
+        # Fast: 1 Plan + 3 Subtopics + 1 Synthese = exakt 5 Calls, kein Enrichment!
+        assert len(struct_calls) == 2
+        assert len(ask_calls) == 3
+        assert all(c["tier"] == "fast" and c["allow_paid"] is False for c in [*struct_calls, *ask_calls])
+        for call in ask_calls:
+            assert "Gesamtthema:" not in call["query"]
+            assert "zweite query" not in call["query"]
+            assert len(call["query"]) <= 135
+        repo.close()
+
+    def test_standard_mode_runs_parallel_fact_enrichment_and_geo_smart_maps(self) -> None:
+        repo = SqlResearchRepository(SqliteExecutor(":memory:"))
+        repo.initialize_schema()
+        job = repo.create_job(
+            ResearchRequest(
+                topic="Die besten Tapas Bars in Alicante",
+                focus_instructions="mit Bewertung, Durchschnittspreis und Adresse",
+                depth=ResearchDepth.STANDARD,
+            )
+        )
+
+        brain = _FakeBrain(
+            subtopic_count=5,
+            enrichment_queries=[
+                "El Portal Alicante Google Bewertung Preise Adresse",
+                "Nou Manolin Alicante Bewertung Durchschnittspreis Adresse",
+                "Dritte Query wird durch Standard-Limit 2 gekappt",
+            ],
+        )
+        gw = BrainResearchGateway(brain=brain)
+        report = ResearchOrchestrator(AppSettings(), repo, gw).execute_job(job.id, worker_id="std-worker")
 
         assert report is not None
         done_job = repo.get_job(job.id)
         assert done_job is not None
         assert done_job.status == JobStatus.COMPLETED
 
-        # Reiner Single-Pass für Standard: 1 Plan + 5 Subtopic-Asks + 1 Synthese = exakt 7 Calls!
         struct_calls = [k for n, k in brain.calls if n == "generate_structured"]
         ask_calls = [k for n, k in brain.calls if n == "ask"]
-        assert len(struct_calls) == 2
-        assert len(ask_calls) == 5
-        assert all(c["tier"] == "fast" and c["allow_paid"] is False for c in [*struct_calls, *ask_calls])
-
-        # Suchanfragen an brain.ask enthalten KEIN Prompt-Boilerplate ("Gesamtthema:" / "Liefere maximal")
-        for call in ask_calls:
-            assert "Gesamtthema:" not in call["query"]
-            assert "Liefere maximal" not in call["query"]
-            assert len(call["query"]) <= 220
-            assert "Leitfrage:" in call["system_instruction"]
-
+        # Standard: 1 Plan + 1 Gap-Audit + 1 Synthese = 3 structured; 5 Subtopics + 2 Enrichment = 7 asks (10 total)
+        assert len(struct_calls) == 3
+        assert len(ask_calls) == 7
+        assert all(c["tier"] == "standard" and c["allow_paid"] is False for c in [*struct_calls, *ask_calls])
+        # Geo-Smart Maps aktiv bei lokalem Restaurant-/Tapas-Thema unter maps_mode='auto'
+        assert all(c["use_maps"] is True for c in ask_calls)
+        synth_prompt = struct_calls[-1]["prompt"]
+        assert "Nachrecherchierte Detailfakten & Gegenprüfung:" in synth_prompt
+        assert "El Portal Alicante" in synth_prompt
         repo.close()
 
-    def test_deep_research_adds_baseline_and_global_verification_while_staying_single_pass(self) -> None:
+    def test_deep_research_adds_baseline_and_enrichment_bound_to_deep_tier(self) -> None:
         repo = SqlResearchRepository(SqliteExecutor(":memory:"))
         repo.initialize_schema()
         job = repo.create_job(ResearchRequest(topic="Quantenkryptographie 2026", depth=ResearchDepth.DEEP))
 
-        brain = _FakeBrain(subtopic_count=8)
+        brain = _FakeBrain(
+            subtopic_count=7,
+            enrichment_queries=[
+                "NIST PQC ML-KEM ML-DSA Benchmarks 2026",
+                "QKD Reichweite Glasfaser Kosten 2026",
+                "Quantenkryptographie Banken Pilotprojekte Europa",
+            ],
+        )
         gw = BrainResearchGateway(brain=brain)
         report = ResearchOrchestrator(AppSettings(), repo, gw).execute_job(job.id, worker_id="deep-worker")
 
         assert report is not None
         struct_calls = [k for n, k in brain.calls if n == "generate_structured"]
         ask_calls = [k for n, k in brain.calls if n == "ask"]
-        # Deep: 1 Plan + 1 Synthese = 2 structured; 1 Baseline + 8 Subtopics + 1 Global Fact-Check = 10 asks (12 total!)
-        assert len(struct_calls) == 2
-        assert len(ask_calls) == 10
-        assert any("Voranalyse" in c["system_instruction"] for c in ask_calls)
-        assert any("Fact-Checker" in c["system_instruction"] for c in ask_calls)
-        # Synthese-Prompt enthält sowohl Baseline als auch Gegenprüfung
+        # Deep: 1 Plan + 1 Gap-Audit + 1 Synthese = 3 structured; 1 Baseline + 7 Subtopics + 3 Enrichment = 11 asks (14 total!)
+        assert len(struct_calls) == 3
+        assert len(ask_calls) == 11
+        assert all(c["tier"] == "deep" and c["allow_paid"] is False for c in [*struct_calls, *ask_calls])
+        # Kein lokales Thema -> maps_mode='auto' lässt use_maps=None
+        assert all(c["use_maps"] is None for c in ask_calls)
         synth_prompt = struct_calls[-1]["prompt"]
         assert "Deep-Voranalyse:" in synth_prompt
-        assert "Kritische Gegenprüfung" in synth_prompt
+        assert "Nachrecherchierte Detailfakten & Gegenprüfung:" in synth_prompt
         repo.close()
 
     def test_cli_worker_executes_pure_ai_brain_and_fails_without_key(self, tmp_path: Path) -> None:
@@ -351,7 +438,7 @@ class TestSinglePassAndDeepResearchPipeline:
         settings = AppSettings(sqlite_path=str(db_file))
         repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
         repo.initialize_schema()
-        job = repo.create_job(ResearchRequest(topic="CLI Worker Brain Test", depth=ResearchDepth.QUICK))
+        job = repo.create_job(ResearchRequest(topic="CLI Worker Brain Test", depth=ResearchDepth.FAST))
         repo.close()
 
         with (
@@ -378,12 +465,21 @@ class TestSinglePassAndDeepResearchPipeline:
 
 
 class TestAiBrainUiOptionsAndCleanup:
-    def test_rules_tab_renders_ai_brain_options_online_and_saves_policy(self, tmp_path: Path) -> None:
+    def test_rules_tab_renders_lean_ai_brain_options_without_tier_dropdowns_and_saves_policy(
+        self, tmp_path: Path
+    ) -> None:
         db_file = tmp_path / "ui_brain_opts.db"
         settings = AppSettings(sqlite_path=str(db_file), app_password="")
         repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
         repo.initialize_schema()
-        fake_brain = _FakeBrain()
+        fake_brain = _FakeBrain(
+            policy=AppBrainPolicy(
+                llm_tier=BrainTier.DEEP,
+                search_tier=BrainTier.STANDARD,
+                maps_mode="auto",
+                allow_paid=False,
+            )
+        )
 
         def _entry() -> None:
             from src.ui.app import run_streamlit_app as _run
@@ -399,8 +495,6 @@ class TestAiBrainUiOptionsAndCleanup:
 
             at = AppTest.from_function(_entry).run()
             assert not at.exception
-
-            # Kein "Routing & Tools" Button mehr vorhanden!
             assert not any("Routing" in b.label for b in at.button)
 
             submit_btn = [b for b in at.button if "Recherche starten" in b.label][0]
@@ -412,8 +506,12 @@ class TestAiBrainUiOptionsAndCleanup:
             assert "🟢 **Online**" in captions
             assert "Budget: **Free**" in captions
 
-            at.selectbox(key="ai_brain_llm_tier").set_value("fast")
-            at.selectbox(key="ai_brain_search_tier").set_value("deep")
+            # Standard AI-Tier & Standard Websearch-Tier sind vollständig entfernt!
+            sb_keys = [getattr(sb, "key", None) for sb in at.selectbox]
+            assert "ai_brain_llm_tier" not in sb_keys
+            assert "ai_brain_search_tier" not in sb_keys
+            assert "ai_brain_maps_mode" in sb_keys
+
             at.selectbox(key="ai_brain_maps_mode").set_value("always")
             at.checkbox(key="ai_brain_allow_paid").set_value(True)
 
@@ -423,8 +521,8 @@ class TestAiBrainUiOptionsAndCleanup:
 
             assert fake_brain.saved_policies == [
                 AppBrainPolicy(
-                    llm_tier=BrainTier.FAST,
-                    search_tier=BrainTier.DEEP,
+                    llm_tier=BrainTier.DEEP,
+                    search_tier=BrainTier.STANDARD,
                     maps_mode="always",
                     allow_paid=True,
                 )
@@ -457,7 +555,7 @@ class TestAiBrainUiOptionsAndCleanup:
             assert not at_off.exception
             captions = " ".join(c.value for c in at_off.main.caption)
             assert "🔴 **Offline**" in captions
-            assert at_off.selectbox(key="ai_brain_llm_tier").disabled is True
+            assert at_off.selectbox(key="ai_brain_maps_mode").disabled is True
             assert at_off.checkbox(key="ai_brain_allow_paid").disabled is True
 
         fake_brain = _FakeBrain()
@@ -472,13 +570,13 @@ class TestAiBrainUiOptionsAndCleanup:
             at_ro = AppTest.from_function(_entry).run()
             at_ro.button(key="sidebar_nav_rules").click().run()
             assert not at_ro.exception
-            assert at_ro.selectbox(key="ai_brain_llm_tier").disabled is True
+            assert at_ro.selectbox(key="ai_brain_maps_mode").disabled is True
             assert at_ro.checkbox(key="ai_brain_allow_paid").disabled is True
 
         repo.close()
 
-    def test_new_research_persists_brain_tier_and_jobs_hide_legacy_model_badges(self, tmp_path: Path) -> None:
-        db_file = tmp_path / "ui_job_tier.db"
+    def test_new_research_fuses_mode_with_ai_brain_tier_and_hides_legacy_badges(self, tmp_path: Path) -> None:
+        db_file = tmp_path / "ui_job_mode.db"
         settings = AppSettings(sqlite_path=str(db_file), app_password="")
         repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
         repo.initialize_schema()
@@ -497,23 +595,28 @@ class TestAiBrainUiOptionsAndCleanup:
             at = AppTest.from_function(_entry).run()
             assert not at.exception
 
-            tier_sb = at.selectbox(key="new_research_brain_tier")
-            assert list(tier_sb.options) == ["Auto (App-Option)", "Fast", "Standard", "Deep"]
-            tier_sb.set_value("fast")
+            # Kein separates AI-Brain-Tier-Dropdown mehr im Neu-Formular!
+            sb_keys = [getattr(sb, "key", None) for sb in at.selectbox]
+            assert "new_research_brain_tier" not in sb_keys
+
+            mode_sb = [sb for sb in at.selectbox if sb.label == "⚡ Modus"][0]
+            assert list(mode_sb.options) == ["⚡ Fast", "🔎 Standard", "🧠 Deep"]
+            mode_sb.set_value(ResearchDepth.FAST)
+
             topic_input = [inp for inp in at.text_input if "Recherche-Thema" in inp.label][0]
-            topic_input.set_value("Schnellrecherche mit Fast Tier")
+            topic_input.set_value("Schnellrecherche im Fast-Modus")
             submit_btn = [b for b in at.button if "Recherche starten" in b.label][0]
             submit_btn.click().run()
             assert not at.exception
 
             jobs = repo.list_jobs(limit=1)
             assert len(jobs) == 1
-            assert jobs[0].brain_tier == "fast"
+            assert jobs[0].depth == ResearchDepth.FAST
 
-            # Jobs-Tab darf keinerlei alte Modell-Kennzeichnungen wie "🤖" oder "gemini-" anzeigen
+            # Jobs-Tab zeigt `⚡ Fast` und keinerlei alte Modell-Kennzeichnungen
             job_captions = " ".join(c.value for c in at.main.caption)
             assert "🤖" not in job_captions
             assert "gemini-" not in job_captions
-            assert "🧠 `Fast`" in job_captions
+            assert "⚡ Fast" in job_captions
 
         repo.close()

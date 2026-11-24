@@ -183,11 +183,7 @@ def _build_job_caption(
     parts = [badge]
     if include_duration:
         parts.append(f"⏱️ {_compute_job_duration_label(job)}")
-    parts.extend([profile.label, fmt_preset.label])
-    raw_tier = str(job.brain_tier or "auto").strip().lower()
-    if raw_tier in {"fast", "standard", "deep"}:
-        parts.append(f"🧠 `{raw_tier.title()}`")
-    parts.append(format_datetime_german(job.created_at))
+    parts.extend([profile.label, fmt_preset.label, format_datetime_german(job.created_at)])
     return " · ".join(parts)
 
 

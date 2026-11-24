@@ -1,4 +1,4 @@
-"""Unter-Tab für globale AI-Brain Optionen (Fast/Standard/Deep, Maps Grounding & Free/Paid)."""
+"""Unter-Tab für globale AI-Brain Optionen (Maps Grounding & Free/Paid)."""
 
 from __future__ import annotations
 
@@ -18,20 +18,13 @@ logger = logging.getLogger(__name__)
 
 _SNAPSHOT_CACHE_KEY: str = "_ai_brain_policy_snapshot"
 _TIER_OPTIONS: tuple[str, ...] = ("fast", "standard", "deep")
-_TIER_LABELS: dict[str, str] = {
-    "fast": "Fast",
-    "standard": "Standard",
-    "deep": "Deep",
-}
 _MAPS_OPTIONS: tuple[str, ...] = ("auto", "always", "off")
 _MAPS_LABELS: dict[str, str] = {
-    "auto": "Auto",
+    "auto": "Auto (Geo-Smart)",
     "always": "Always",
     "off": "Off",
 }
 _WIDGET_KEYS: tuple[str, ...] = (
-    "ai_brain_llm_tier",
-    "ai_brain_search_tier",
     "ai_brain_maps_mode",
     "ai_brain_allow_paid",
 )
@@ -52,7 +45,7 @@ class _BrainPolicySnapshot:
 
 def _offline_policy_snapshot(*, error_detail: str = "") -> _BrainPolicySnapshot:
     """Liefert den kostenfreien Standardzustand, solange AI-Brain nicht verbunden ist."""
-    llm_tier, search_tier, maps_mode, allow_paid = "deep", "standard", "auto", False
+    llm_tier, search_tier, maps_mode, allow_paid = "standard", "standard", "auto", False
     try:
         from ai_brain import default_app_policy
 
@@ -66,7 +59,7 @@ def _offline_policy_snapshot(*, error_detail: str = "") -> _BrainPolicySnapshot:
     return _BrainPolicySnapshot(
         is_online=False,
         backend_name="Offline",
-        llm_tier=llm_tier if llm_tier in _TIER_OPTIONS else "deep",
+        llm_tier=llm_tier if llm_tier in _TIER_OPTIONS else "standard",
         search_tier=search_tier if search_tier in _TIER_OPTIONS else "standard",
         maps_mode=maps_mode if maps_mode in _MAPS_OPTIONS else "auto",
         allow_paid=allow_paid,
@@ -89,7 +82,7 @@ def _fetch_brain_policy_snapshot() -> _BrainPolicySnapshot:
         return _BrainPolicySnapshot(
             is_online=True,
             backend_name=str(getattr(brain, "backend_name", "Turso") or "Turso"),
-            llm_tier=llm_val if llm_val in _TIER_OPTIONS else "deep",
+            llm_tier=llm_val if llm_val in _TIER_OPTIONS else "standard",
             search_tier=search_val if search_val in _TIER_OPTIONS else "standard",
             maps_mode=maps_val if maps_val in _MAPS_OPTIONS else "auto",
             allow_paid=bool(getattr(policy, "allow_paid", False)),
@@ -143,7 +136,7 @@ def _clear_policy_state() -> None:
 
 
 def render_ai_brain_options_tab(role: AuthRole) -> None:
-    """Rendert den Unter-Tab `🧠 AI-Brain Optionen` mit Online/Offline-Status und Policy-Formular."""
+    """Rendert den Unter-Tab `🧠 AI-Brain Optionen` für Maps Grounding & Free/Paid-Steuerung."""
     is_admin = role == AuthRole.ADMIN
     snapshot = _get_cached_snapshot()
 
@@ -161,6 +154,10 @@ def render_ai_brain_options_tab(role: AuthRole) -> None:
             _clear_policy_state()
             st.rerun()
 
+    st.caption(
+        "ℹ️ Das AI-Brain Tier (`Fast` / `Standard` / `Deep`) ist 1:1 mit dem gewählten Recherche-Modus gekoppelt."
+    )
+
     if not snapshot.is_online:
         if snapshot.error_detail:
             st.warning(f"AI-Brain aktuell nicht erreichbar ({snapshot.error_detail}).")
@@ -169,34 +166,15 @@ def render_ai_brain_options_tab(role: AuthRole) -> None:
 
     can_edit = is_admin and snapshot.is_online
     with st.form("form_ai_brain_options", clear_on_submit=False):
-        col_llm, col_search, col_maps = st.columns(3)
-        with col_llm:
-            selected_llm = st.selectbox(
-                "Standard AI-Tier",
-                options=list(_TIER_OPTIONS),
-                index=_TIER_OPTIONS.index(snapshot.llm_tier),
-                format_func=lambda t: _TIER_LABELS[t],
-                disabled=not can_edit,
-                key="ai_brain_llm_tier",
-            )
-        with col_search:
-            selected_search = st.selectbox(
-                "Standard Websearch-Tier",
-                options=list(_TIER_OPTIONS),
-                index=_TIER_OPTIONS.index(snapshot.search_tier),
-                format_func=lambda t: _TIER_LABELS[t],
-                disabled=not can_edit,
-                key="ai_brain_search_tier",
-            )
-        with col_maps:
-            selected_maps = st.selectbox(
-                "Maps Grounding",
-                options=list(_MAPS_OPTIONS),
-                index=_MAPS_OPTIONS.index(snapshot.maps_mode),
-                format_func=lambda m: _MAPS_LABELS[m],
-                disabled=not can_edit,
-                key="ai_brain_maps_mode",
-            )
+        selected_maps = st.selectbox(
+            "🗺️ Maps Grounding",
+            options=list(_MAPS_OPTIONS),
+            index=_MAPS_OPTIONS.index(snapshot.maps_mode),
+            format_func=lambda m: _MAPS_LABELS[m],
+            disabled=not can_edit,
+            key="ai_brain_maps_mode",
+            help="Auto aktiviert Google Maps automatisch bei Orts-, Restaurant-, Hotel- oder Adressanfragen.",
+        )
 
         allow_paid = st.checkbox(
             "💳 Paid-Modelle bei Bedarf erlauben (allow_paid)",
@@ -216,8 +194,8 @@ def render_ai_brain_options_tab(role: AuthRole) -> None:
     if submitted and can_edit:
         try:
             _save_policy_remote(
-                llm_tier=str(selected_llm),
-                search_tier=str(selected_search),
+                llm_tier=snapshot.llm_tier,
+                search_tier=snapshot.search_tier,
                 maps_mode=str(selected_maps),
                 allow_paid=bool(allow_paid),
             )

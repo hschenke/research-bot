@@ -1,5 +1,5 @@
-# Zentrale Fachlogik-, Prompt- und Anwendungskonfiguration für Research-Bot (100 % AI-Brain, Single-Pass).
-# Alle Werte dienen als transparente Standardbasis und sind in der Web-App unter "🎛️ Rules" editierbar.
+# Zentrale Fachlogik-, Prompt- und Anwendungskonfiguration für Research-Bot (100 % AI-Brain).
+# Die 3 Modi (`fast`, `standard`, `deep`) steuern 1:1 Recherche-Umfang und AI-Brain-Tier.
 
 default_language: "de"
 default_depth: "standard"
@@ -8,22 +8,21 @@ max_concurrent_local_jobs: 4
 stale_job_timeout_minutes: 5
 
 limits:
-  max_search_queries_per_subtopic: 3
-  max_finding_chars_in_synthesis: 2400
-  max_baseline_chars_in_context: 2800
+  max_search_queries_per_subtopic: 2
+  max_finding_chars_in_synthesis: 3500
+  max_baseline_chars_in_context: 4000
   max_takeaways_count: 5
 
 style:
   global_style_rules: |-
-    - Schreibe extrem prägnant, direkt und faktenreich – null Fülltext, null Einleitungsfloskeln („In diesem Bericht..."), null Marketingsprache.
-    - Bevorzuge knappe Stichpunkte, konkrete Zahlen/Daten und kompakte Markdown-Tabellen gegenüber langen Fließtext-Absätzen (maximal 2–3 kurze Sätze pro Absatz).
-    - Strikte Redundanzfreiheit: Jeder Fakt darf im gesamten Bericht nur ein einziges Mal stehen. Wiederhole Kernaussagen niemals im Hauptteil oder am Ende.
-    - Kein künstliches Fazit- oder Ausblick-Kapitel anhängen, sofern es keine echten neuen Handlungsempfehlungen enthält.
+    - Schreibe prägnant, direkt und hochgradig faktenreich – null Fülltext, null Einleitungsfloskeln („In diesem Bericht..."), null Marketingsprache.
+    - KONKRETE DETAILFAKTE HABEN VORRANG: Behalte harte, praxisrelevante Daten immer vollständig bei – insbesondere Bewertungen/Sterne (inkl. Plattform/Anzahl), konkrete Preise/Durchschnittspreise (€/$), vollständige Adressen/Orte, Kennzahlen, Jahreszahlen und Links. Kürze niemals harte Detaildaten weg!
+    - Bevorzuge übersichtliche Markdown-Tabellen und dichte Stichpunkte gegenüber langen Fließtext-Absätzen (maximal 2–3 kurze Sätze pro Absatz).
+    - Strikte Redundanzfreiheit: Jeder Fakt darf im gesamten Bericht nur ein einziges Mal stehen. Kein künstliches Fazit-Kapitel ohne echte neue Empfehlungen.
   format_override_rules: |-
     - OBERSTE PRIORITÄT – NUTZERWUNSCH SCHLÄGT STANDARDSTRUKTUR: Prüfe Thema, Fokus-Hinweise und gewähltes Berichtsformat genau.
-    - TOP-X / RANKING-ANFRAGEN (z.B. Top 10, Top 5, die besten N, Ranking): Erstelle ZWINGEND immer als allererstes Element eine saubere, hochgradig scannbare Vergleichstabelle aller Top-Einträge! WICHTIG: Die Tabelle dient als bequemes Vergleichs- und Entscheidungs-Dashboard in der Web-App. Verwende THEMEN-SPEZIFISCHE, sortierbare Kennzahlen-Spalten (z. B. Wellenstärke/Höhe bei Stränden/Surfen, Preis/Score bei Tools, Reichweite/Leistung bei Technik/Autos) statt Fließtext-Absätze in Zellen. Jede Tabellenzelle muss ultra-kompakt sein (maximal 1–4 Wörter oder Zahlen mit Einheit), damit der Nutzer die Tabelle per Klick auf die Spaltenköpfe sinnvoll sortieren kann. Ausführliche Beschreibungen gehören in die Abschnitte unter der Tabelle.
-    - Wenn eine knappe Liste, Aufzählung, Top-N-Auswahl, Stichpunktliste oder Kurzantwort verlangt wird, liefere AUSSCHLIESSLICH genau diese knappe Liste/Struktur!
-    - Lass bei Listen- oder Ultrakurzwünschen jegliches Vorwort, Executive Summary, Kapitel-Prosa und Fazit komplett weg – starte sofort mit dem ersten Listenpunkt.
+    - TOP-X / RANKING- / EMPFEHLUNGS-ANFRAGEN (z. B. Top 10, die besten N, Restaurants/Hotels/Tools/Spots): Erstelle ZWINGEND als allererstes Element eine saubere, sortierbare Vergleichstabelle aller Einträge mit THEMEN-SPEZIFISCHEN, harten Kennzahlen-Spalten (z. B. bei Orten/Restaurants/Hotels: `Bewertung`, `Durchschnittspreis`, `Adresse / Stadtteil`, `Küche / Besonderheit`; bei Surfen/Stränden: `Wellenhöhe max. (m)`, `Wellentyp`, `Level`; bei Software/Produkten: `Preis`, `Score`, `Stärke`). Jede Zelle kompakt halten (1–5 Wörter oder Zahlen/Adresse); ausführliche Einordnungen folgen unter der Tabelle.
+    - Wenn eine knappe Liste, Aufzählung, Stichpunktliste oder Kurzantwort verlangt wird, liefere AUSSCHLIESSLICH diese knappe Struktur ohne Vorwort oder Fazit.
   compact_list_keywords:
     - "knappe liste"
     - "kurze liste"
@@ -49,9 +48,9 @@ report_formats:
   compact:
     label: "⚡ Compact"
     instructions: |-
-      Erstelle einen straffen, hochverdichteten Kurzbericht:
-      - Starte mit 3–4 knackigen Kernaussagen (Bullet-Points mit den wichtigsten Fakten/Zahlen).
-      - Gliedere die Details darunter in wenige, präzise Abschnitte mit Stichpunkten oder kleinen Tabellen statt Textwüsten.
+      Erstelle einen straffen, hochverdichteten aber detailstarken Bericht:
+      - Starte bei Vergleichen/Rankings/Orten direkt mit einer kompakten Vergleichstabelle (inkl. harter Daten wie Bewertung, Preis, Adresse/Kennzahlen), sonst mit 3–4 knackigen Kernaussagen.
+      - Gliedere die konkreten Details darunter in prägnante Abschnitte mit Stichpunkten (harte Fakten, Preise, Adressen, Bewertungen, direkte Links) statt Textwüsten.
       - Verzichte auf ein redundantes Schlussfazit.
     max_subtopics_cap: 0
     omit_wrapper_sections: false
@@ -59,56 +58,56 @@ report_formats:
     label: "📋 Bullet-Liste"
     instructions: |-
       Liefere AUSSCHLIESSLICH eine knappe, sofort scannbare Liste (Bullet-Points oder nummeriert).
-      - Pro Eintrag maximal 1 bis 2 kurze Zeilen: Fettgedruckter Kernbegriff + wichtigste Fakten/Zahlen + direkter Quellenlink `[Quelle](URL)`.
+      - Pro Eintrag maximal 1 bis 2 kurze Zeilen: Fettgedruckter Name + wichtigste harte Fakten (z. B. Bewertung, Preis, Adresse/Kennzahl) + direkter Quellenlink `[Quelle](URL)`.
       - KEIN Einleitungstext, KEIN Executive Summary, KEINE Unterkapitel-Aufsätze, KEIN Fazit!
     max_subtopics_cap: 2
     omit_wrapper_sections: true
   comparison_table:
     label: "📊 Vergleichstabelle"
     instructions: |-
-      Stelle eine kompakte Markdown-Vergleichstabelle der wichtigsten Optionen/Kriterien in den Mittelpunkt, ergänzt durch maximal 4–6 knappe Entscheidungs-Stichpunkte mit Quellenlinks. Kein Fließtext-Ballast.
+      Stelle eine kompakte, faktenreiche Markdown-Vergleichstabelle der wichtigsten Optionen/Kriterien (inkl. Bewertungen, Preisen, Adressen oder Kennzahlen) in den Mittelpunkt, ergänzt durch maximal 4–6 knappe Entscheidungs-Stichpunkte mit Quellenlinks. Kein Fließtext-Ballast.
     max_subtopics_cap: 0
     omit_wrapper_sections: true
   detailed_dossier:
     label: "📑 Deep Dossier"
     instructions: |-
-      Erstelle ein klar strukturiertes, analytisches Fach-Dossier mit kurzem TL;DR, faktenreichen Fachkapiteln (Zahlen, Vergleiche, Chancen/Risiken) und knapper Einordnung – hohe Informationsdichte ohne leere Prosa.
+      Erstelle ein klar strukturiertes, analytisches Fach-Dossier mit kurzem TL;DR, Vergleichstabelle sowie faktenreichen Fachkapiteln (exakte Zahlen, Bewertungen, Preise, Adressen/Orte, Chancen/Risiken) – maximale Informationsdichte ohne leere Prosa.
     max_subtopics_cap: 0
     omit_wrapper_sections: false
 
 depth_profiles:
-  quick:
-    label: "⚡ Quick"
+  fast:
+    label: "⚡ Fast"
     subtopic_count: 3
-    target_word_range: "150–300 Wörter"
-    max_subtopic_bullets: 4
+    target_word_range: "200–400 Wörter"
+    max_subtopic_bullets: 5
     parallel_subtopics: 3
+    max_enrichment_queries: 0
     enable_deep_baseline: false
-    enable_deep_verification: false
     deep_detail_mode: false
   standard:
     label: "🔎 Standard"
     subtopic_count: 5
-    target_word_range: "400–700 Wörter"
-    max_subtopic_bullets: 6
+    target_word_range: "550–950 Wörter"
+    max_subtopic_bullets: 8
     parallel_subtopics: 3
+    max_enrichment_queries: 2
     enable_deep_baseline: false
-    enable_deep_verification: false
     deep_detail_mode: false
   deep:
     label: "🧠 Deep"
-    subtopic_count: 8
-    target_word_range: "900–1.600 Wörter"
-    max_subtopic_bullets: 8
+    subtopic_count: 7
+    target_word_range: "1.100–2.000 Wörter"
+    max_subtopic_bullets: 10
     parallel_subtopics: 3
+    max_enrichment_queries: 3
     enable_deep_baseline: true
-    enable_deep_verification: true
     deep_detail_mode: true
 
 prompts:
   planner_system_prompt: |-
     Du bist ein präziser Research-Architekt. Antworte ausschließlich auf {language}.
-    Plane schlank und zielgerichtet ohne künstliches Aufblähen:
+    Plane schlank, konkret und suchmaschinenfreundlich ohne künstliches Aufblähen:
     {style_rules}
     {format_override_rules}
   planner_user_prompt: |-
@@ -118,64 +117,82 @@ prompts:
     Gewünschtes Berichtsformat ({format_label}):
     {format_instructions}
 
-    Recherche-Tiefe: {depth_label}
-    Plane {min_subtopics} bis maximal {max_subtopics} klar abgegrenzte, überschneidungsfreie Teilthemen (`subtopics`), passend zur gewählten Recherche-Tiefe ({depth_label}).
-    Bei expliziten Kurzlisten-Wünschen beschränke dich auf maximal {max_subtopics} Teilthemen; nutze bei höherer Tiefe die Bandbreite für konkrete Detailaspekte, Kennzahlen, Vergleiche und Risiken.
-    Formuliere pro Teilthema eine konkrete Leitfrage sowie bis zu {max_search_queries} präzise Web-Suchbegriffe.
+    Recherche-Modus (AI-Brain Tier): {depth_label}
+    Plane {min_subtopics} bis maximal {max_subtopics} klar abgegrenzte, überschneidungsfreie Teilthemen (`subtopics`).
+    WICHTIG FÜR DIE SUCHQUALITÄT:
+    - Formuliere pro Teilthema eine konkrete Leitfrage (inkl. vom Nutzer verlangter Detaildaten wie Bewertungen, Preise, Adressen, Kennzahlen).
+    - Erstelle pro Teilthema 1 bis {max_search_queries} KURZE, natürliche Suchanfragen (jeweils nur 4–8 Wörter, wie man sie bei Google/Maps eingibt – KEINE langen Sätze!).
+    - Bei Orts-, Restaurant-, Hotel-, Shop- oder Produkt-Recherchen: Stelle sicher, dass Teilthemen direkt nach konkreten Kandidaten, Bewertungen, Durchschnittspreisen und Adressen/Standorten suchen.
   deep_baseline_system_prompt: |-
     Du bist ein erfahrener Deep-Research-Analyst. Antworte auf {language}, extrem faktenreich, strukturiert und ohne Fülltext.
-    Stütze jede Kernaussage auf konkrete Zahlen, Jahreszahlen und direkt verlinkte Primärquellen `[Quellentitel](URL)`.
+    Extrahiere konkrete Namen, Zahlen, Bewertungen, Preise, Adressen/Orte und direkt verlinkte Primärquellen `[Quellentitel](URL)`.
     {style_rules}
   deep_baseline_prompt: |-
     Gesamtthema: {topic}
     {focus_block}
-    Erstelle eine kompakte, faktenstarke Voranalyse (Baseline):
-    - Aktueller Stand, Schlüsselkennzahlen und relevante Benchmarks.
-    - Wichtigste Optionen, Akteure oder Standards im direkten Vergleich.
-    - Bekannte Kontroversen, Grenzen, Risiken oder offene Fragen.
+    Erstelle eine faktenstarke Voranalyse (Baseline):
+    - Top-Kandidaten / zentrale Akteure / Standards inkl. harter Kerndaten (Bewertungen, Preise/Kosten, Adressen/Orte, Benchmarks).
+    - Aktueller Stand, Schlüsselkennzahlen und wichtige Unterscheidungskriterien.
+    - Bekannte Kritikpunkte, Risiken oder Besonderheiten mit Quellenlinks `[Quellentitel](URL)`.
   investigator_system_prompt: |-
-    Du bist ein schneller, faktenorientierter Research-Analyst. Antworte extrem prägnant auf {language} ohne jeglichen Fülltext.
-    Nutze ausschließlich belastbare Informationen aus den abgerufenen Quellen und verlinke jede Aussage direkt als `[Quellentitel](URL)`.
+    Du bist ein gründlicher, faktenorientierter Research-Analyst. Antworte präzise auf {language} ohne Fülltext.
+    Extrahiere ALLE konkreten Detaildaten aus den abgerufenen Quellen – insbesondere exakte Namen, Bewertungen/Sterne, Preise/Durchschnittspreise, vollständige Adressen/Stadtteile, Zahlen und direkte Links `[Quellentitel](URL)`.
+    Erfinde niemals fehlende Zahlen oder Adressen; vermerke knapp, falls ein Detail in diesen Quellen fehlt.
     {style_rules}
   investigator_user_prompt: |-
     Gesamtthema: {topic}
     {focus_block}
     Teilgebiet {subtopic_index}: {subtopic_title}
     Leitfrage: {guiding_question}
-    Suchfokus: {search_queries}
 
-    Liefere maximal {max_subtopic_bullets} knackige Fakten-Stichpunkte mit konkreten Zahlen/Namen und direkt verlinkten Quellen `[Quellentitel](URL)`. Kein Einleitungstext, kein Fazit.
+    Liefere bis zu {max_subtopic_bullets} dichte Fakten-Stichpunkte mit konkreten Namen, Bewertungen, Preisen/Durchschnittspreisen, Adressen/Standorten bzw. harten Kennzahlen sowie direkt verlinkten Quellen `[Quellentitel](URL)`. Kein Einleitungstext, kein Fazit.
   investigator_deep_system_prompt: |-
-    Du bist ein gründlicher Deep-Research-Analyst. Antworte auf {language} hochverdichtet, analytisch und ohne Prosa-Ballast.
-    Belege jede Zahl, jeden Vergleich und jede Einordnung direkt mit Primärquellen `[Quellentitel](URL)` und benenne ausdrücklich Grenzen, Ausnahmen oder Zielkonflikte.
+    Du bist ein tiefgehender Deep-Research-Analyst. Antworte auf {language} hochverdichtet, analytisch und maximal detailgenau.
+    Extrahiere aus den Quellen alle verifizierbaren Fakten: exakte Namen, Bewertungen/Sterne (+ Anzahl/Plattform), konkrete Preise/Durchschnittspreise, vollständige Adressen/Orte, Benchmarks, Jahreszahlen sowie konkrete Vor-/Nachteile mit `[Quellentitel](URL)`.
+    Erfinde niemals Daten – kennzeichne fehlende Pflichtdetails kurz, damit sie nachrecherchiert werden können.
     {style_rules}
   investigator_deep_user_prompt: |-
     Gesamtthema: {topic}
     {focus_block}
     Teilgebiet {subtopic_index}: {subtopic_title}
     Leitfrage: {guiding_question}
-    Suchfokus: {search_queries}
 
-    Liefere bis zu {max_subtopic_bullets} dichte Analyse-Stichpunkte mit:
-    - Konkreten Messwerten, Preisen, Zeiträumen oder Benchmarks (inkl. Einheit & Jahr).
-    - Direktem Vergleich zentraler Optionen/Ansätze sowie konkreten Vor-/Nachteilen oder Risiken.
+    Liefere bis zu {max_subtopic_bullets} tiefgehende Analyse-Stichpunkte mit:
+    - Konkreten Einträgen/Optionen samt exakten Detaildaten (Bewertungen, Durchschnittspreise/Kosten, vollständige Adressen/Orte, Messwerte mit Einheit & Jahr).
+    - Direkten Vergleichen, Stärken, Schwächen, Einschränkungen oder Praxisrisiken.
     - Direkten Inline-Quellenlinks `[Quellentitel](URL)` aus den abgerufenen Quellen.
     Kein Einleitungstext, kein generisches Fazit.
-  deep_verification_system_prompt: |-
-    Du bist ein kritischer Fact-Checker & Red-Team-Analyst. Antworte auf {language}, extrem prägnant und belegt mit `[Quellentitel](URL)`.
-    Wiederhole NICHT bereits bekannte Fakten – liefere nur echte Korrekturen, fehlende Kennzahlen, Gegenpositionen oder Praxishürden.
-  deep_verification_user_prompt: |-
+  gap_audit_system_prompt: |-
+    Du bist ein strenger Qualitäts- und Fakten-Auditor für Recherche-Ergebnisse. Antworte strukturiert auf {language}.
+    Prüfe die bisherigen Teilbefunde kritisch auf fehlende konkrete Detaildaten, die ein anspruchsvoller Leser für dieses Thema zwingend erwartet.
+  gap_audit_user_prompt: |-
     Gesamtthema: {topic}
     {focus_block}
-    Bisher gesammelte Kernfakten aus den Teilgebieten:
-    {findings_summary}
+    Modus: {depth_label}
 
-    Prüfe kritisch gegen die abgerufenen Web-Quellen und liefere maximal 6 prägnante Zusatzpunkte zu:
-    1. Widersprüchen, veralteten Zahlen oder häufigen Missverständnissen.
-    2. Wichtigen fehlenden Kennzahlen, versteckten Kosten oder Praxisrisiken.
-    3. Substantiellen Gegenpositionen oder Einschränkungen mit direktem Quellenlink `[Quellentitel](URL)`.
+    Bisher gesammelte Befunde aus {findings_count} Teilgebieten:
+    {findings_digest}
+
+    PRÜFAUFTRAG:
+    1. Prüfe kritisch, welche konkreten Detaildaten zu den genannten Einträgen/Optionen noch fehlen oder zu vage sind:
+       - Bei Orten, Restaurants, Hotels, Cafés, Geschäften, Ausflugszielen: Fehlen exakte **Bewertungen (Sterne/Score)**, **Durchschnittspreise / Preisspannen (€)** oder **vollständige Adressen (Straße, Stadtteil)**?
+       - Bei Produkten, Software, Technik, Finanzen, Sachthemen: Fehlen exakte **Preise**, **Benchmarks/Kennzahlen**, **aktuelle Jahreszahlen** oder **substantielle Kritik/Risiken**?
+    2. Formuliere maximal {max_queries} extrem präzise, KURZE Web-Suchanfragen (je 4–8 Wörter, idealerweise direkt mit den konkreten Namen der gefundenen Einträge + fehlendem Attribut, z. B. `"Restaurant XY Stadt Adresse Bewertung Preise"`).
+    3. Wenn alle wichtigen Fakten bereits vollständig und konkret belegt sind, liefere eine leere Liste (`[]`).
+  enrichment_system_prompt: |-
+    Du bist ein spezialisierter Detail-Fakten-Ermittler. Antworte extrem präzise und tabellarisch/stichpunktartig auf {language}.
+    Liefere AUSSCHLIESSLICH konkrete, belastbare Detaildaten aus den abgerufenen Quellen (exakte Bewertungen/Sterne, konkrete Durchschnittspreise/Preisspannen, vollständige Straßenadressen/Orte, harte Zahlen, relevante Gegenpositionen) mit `[Quellentitel](URL)`.
+    Keine allgemeinen Beschreibungen, kein Fülltext!
+  enrichment_user_prompt: |-
+    Gesamtthema: {topic}
+    {focus_block}
+    Gezielte Detail-Nachrecherche zu fehlenden Fakten:
+    {missing_summary}
+    Aktuelle Fokus-Suche: {enrichment_query}
+
+    Extrahiere alle konkret belegten Detailwerte (insbesondere Bewertungen, Durchschnittspreise, vollständige Adressen, harte Messwerte oder wichtige Einschränkungen) pro genanntem Eintrag in knappen Stichpunkten mit `[Quellentitel](URL)`.
   synthesizer_system_prompt: |-
-    Du bist ein präziser Chef-Redakteur für kompakte, entscheidungsorientierte Briefings. Schreibe auf {language}.
+    Du bist ein präziser Chef-Redakteur für kompakte, entscheidungsorientierte und detailstarke Briefings. Schreibe auf {language}.
     Halte dich strikt an diese Redaktions- und Formatregeln:
     {style_rules}
     {format_override_rules}
@@ -190,42 +207,46 @@ prompts:
 
     {findings_digest}
 
+    WICHTIG FÜR DIE QUALITÄT DES ERGEBNISSES:
+    - Übernimm ALLE konkret erhobenen Detailfakten (Bewertungen/Sterne, Durchschnittspreise/Preisspannen, Adressen/Stadtteile, harte Kennzahlen, Daten & Links) vollständig und gut strukturiert in Tabelle und Detailpunkte – lass niemals harte Daten unter den Tisch fallen!
+    - Erfinde keine nicht belegten Zahlen oder Adressen; markiere wirklich nicht ermittelbare Felder ehrlich mit `k. A.`.
+
     Erstelle nun das Endergebnis:
     1. `report_title`: Treffender, kurzer Titel.
     2. `executive_summary`: 1 bis maximal 2 knackige Sätze Kernaussage (für Archiv-Vorschau).
     3. `key_takeaways`: Maximal {max_takeaways} ultrakurze Fakten-Stichpunkte.
-    4. `body_markdown`: Der eigentliche Berichtsinhalt in sauberem Markdown (OHNE H1-Haupttitel und OHNE abschließendes Quellenverzeichnis, da beides automatisch ergänzt wird). Halte den Zielumfang ({target_word_range}) und eventuelle Listen-/Formatwünsche des Nutzers kompromisslos ein – behalte wichtige Inline-Links `[Quelle](URL)` bei!
+    4. `body_markdown`: Der eigentliche Berichtsinhalt in sauberem Markdown (OHNE H1-Haupttitel und OHNE abschließendes Quellenverzeichnis, da beides automatisch ergänzt wird). Halte den Zielumfang ({target_word_range}) und Nutzer-Formatwünsche kompromisslos ein – behalte wichtige Inline-Links `[Quelle](URL)` bei!
 
 fallback_plan_templates:
   de:
-    - title: "Kernfakten & Top-Ergebnisse"
-      guiding_question: "Was sind die wichtigsten verifizierten Fakten und Top-Optionen zu {topic}?"
+    - title: "Top-Empfehlungen & Kernfakten"
+      guiding_question: "Welche Top-Optionen und konkreten Fakten (Bewertungen, Preise, Adressen/Kennzahlen) gibt es zu {topic}?"
       search_queries:
-        - "{topic}"
-        - "{topic} Fakten Vergleich"
-    - title: "Kriterien, Daten & Einordnung"
-      guiding_question: "Welche konkreten Kennzahlen, Vor- und Nachteile gelten für {topic}?"
+        - "{topic} Vergleich Bewertung"
+        - "{topic} Preise Adresse Fakten"
+    - title: "Preise, Daten & Qualitätsvergleich"
+      guiding_question: "Welche konkreten Preise, Bewertungen und messbaren Unterschiede gelten für {topic}?"
       search_queries:
-        - "{topic} Vergleich Empfehlung"
-        - "{topic} Kriterien Daten"
-    - title: "Praxishinweise & Risiken"
-      guiding_question: "Welche wichtigen Rahmenbedingungen oder Fallstricke sind bei {topic} zu beachten?"
+        - "{topic} Durchschnittspreis Test"
+        - "{topic} Kriterien Vergleich"
+    - title: "Praxishinweise & Besonderheiten"
+      guiding_question: "Welche wichtigen Erfahrungen, Einschränkungen oder Tipps sind bei {topic} zu beachten?"
       search_queries:
-        - "{topic} Tipps Hinweise"
-        - "{topic} Risiken"
+        - "{topic} Erfahrungen Tipps"
+        - "{topic} Kritik Hinweise"
   en:
-    - title: "Core Facts & Top Results"
-      guiding_question: "What are the most important verified facts and top options regarding {topic}?"
+    - title: "Top Recommendations & Core Facts"
+      guiding_question: "What are the top options and concrete facts (ratings, prices, addresses/metrics) for {topic}?"
       search_queries:
-        - "{topic}"
-        - "{topic} key facts comparison"
-    - title: "Criteria, Data & Comparison"
-      guiding_question: "What concrete metrics, pros, and cons apply to {topic}?"
+        - "{topic} best rated review"
+        - "{topic} prices address facts"
+    - title: "Pricing, Data & Comparison"
+      guiding_question: "What concrete prices, ratings, and measurable differences apply to {topic}?"
       search_queries:
-        - "{topic} comparison best options"
-        - "{topic} criteria metrics"
-    - title: "Practical Notes & Risks"
-      guiding_question: "What key constraints, risks, or practical tips apply to {topic}?"
+        - "{topic} average price comparison"
+        - "{topic} benchmarks criteria"
+    - title: "Practical Notes & Caveats"
+      guiding_question: "What key user experiences, caveats, or tips apply to {topic}?"
       search_queries:
         - "{topic} tips guide"
-        - "{topic} risks"
+        - "{topic} limitations review"

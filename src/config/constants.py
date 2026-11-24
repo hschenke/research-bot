@@ -8,7 +8,7 @@ _DEFAULT_DOMAIN = load_default_domain_config()
 
 # --- Job-Resilienz, Heartbeats & Live-UI ---
 MAX_AUTO_JOB_RESUMES: int = 2
-QUICK_RESUME_COOLDOWN_SECONDS: float = 1.0
+FAST_RESUME_COOLDOWN_SECONDS: float = 1.0
 AUTO_RESUME_COOLDOWN_SECONDS: float = 4.0
 CANCEL_POLL_SLICE_SECONDS: float = 0.2
 HEARTBEAT_INTERVAL_SECONDS: float = 15.0

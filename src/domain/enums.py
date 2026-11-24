@@ -1,4 +1,4 @@
-"""Fachliche Enumerationen für Status, Phasen, Recherche-Tiefen und Rollen."""
+"""Fachliche Enumerationen für Status, Phasen, Recherche-Modi und Rollen."""
 
 from enum import StrEnum
 
@@ -29,9 +29,9 @@ class JobPhase(StrEnum):
 
 
 class ResearchDepth(StrEnum):
-    """Konfigurierbare Recherche-Tiefe nach gewünschtem Recherche-Aufwand."""
+    """Recherche-Modus – entspricht 1:1 dem AI-Brain-Tier (`fast`, `standard`, `deep`)."""
 
-    QUICK = "quick"
+    FAST = "fast"
     STANDARD = "standard"
     DEEP = "deep"
 

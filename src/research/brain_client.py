@@ -14,7 +14,7 @@ from src.security.sanitization import sanitize_display_url
 logger = logging.getLogger(__name__)
 
 BRAIN_CALLER_NAME: str = "Research-Bot"
-VALID_BRAIN_TIERS: tuple[str, ...] = ("auto", "fast", "standard", "deep")
+VALID_BRAIN_TIERS: tuple[str, ...] = ("fast", "standard", "deep")
 _QUOTA_KEYWORDS: tuple[str, ...] = (
     "429",
     "too_many_requests",
@@ -25,9 +25,13 @@ _QUOTA_KEYWORDS: tuple[str, ...] = (
 
 
 def normalize_brain_tier(raw_tier: str | None) -> str:
-    """Normalisiert ein optionales Job-Tier auf `auto`, `fast`, `standard` oder `deep`."""
-    cleaned = str(raw_tier or "auto").strip().lower()
-    return cleaned if cleaned in VALID_BRAIN_TIERS else "auto"
+    """Normalisiert einen Recherche-Modus auf das 1:1 passende AI-Brain-Tier (`fast`, `standard`, `deep`)."""
+    cleaned = str(raw_tier or "standard").strip().lower()
+    if cleaned == "quick":
+        return "fast"
+    if cleaned == "exhaustive":
+        return "deep"
+    return cleaned if cleaned in VALID_BRAIN_TIERS else "standard"
 
 
 def is_ai_brain_configured() -> bool:
@@ -50,19 +54,14 @@ def connect_ai_brain(caller: str = BRAIN_CALLER_NAME) -> Any:
 
 def resolve_brain_call_options(
     brain: Any,
-    tier_override: str | None = None,
-) -> tuple[str, bool | None, bool | None]:
-    """Löst `(tier, allow_paid, use_maps)` gemäß `AppBrainPolicy` & optionalem Job-Override auf.
+    tier: str | None = None,
+) -> tuple[str, bool, bool | None]:
+    """Löst `(tier, allow_paid, use_maps)` direkt aus Modus (`fast`/`standard`/`deep`) + `AppBrainPolicy` auf.
 
-    - Bei `tier_override == "auto"` wird `("auto", None, None)` geliefert, sodass `ai_brain`
-      die gespeicherte `AppBrainPolicy` (inkl. `llm_tier`, `search_tier`, `maps_mode`, `allow_paid`) anwendet.
-    - Bei explizitem Override (`fast`/`standard`/`deep`) werden `allow_paid` (Fail-Safe: `False`)
-      und `resolved_use_maps` der globalen App-Policy respektiert.
+    - Das Tier kommt 1:1 vom gewählten Research-Bot-Modus (`fast`, `standard`, `deep`).
+    - `allow_paid` (Fail-Safe: `False`) und `maps_mode` (`resolved_use_maps`) stammen zentral aus `AppBrainPolicy`.
     """
-    normalized = normalize_brain_tier(tier_override)
-    if normalized == "auto":
-        return "auto", None, None
-
+    normalized = normalize_brain_tier(tier)
     allow_paid = False
     use_maps: bool | None = None
     try:
@@ -71,7 +70,7 @@ def resolve_brain_call_options(
         use_maps = getattr(policy, "resolved_use_maps", None)
     except Exception as exc:
         logger.warning(
-            "AppBrainPolicy konnte für Tier-Override '%s' nicht geladen werden (%s) – erzwinge Free-Only.",
+            "AppBrainPolicy konnte für Tier '%s' nicht geladen werden (%s) – erzwinge Free-Only.",
             normalized,
             exc,
         )

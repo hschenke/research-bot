@@ -11,16 +11,16 @@ from src.domain.enums import JobPhase, JobStatus, ResearchDepth
 
 @dataclass(frozen=True)
 class DepthProfile:
-    """Konfigurationsprofil für eine Recherche-Tiefe (strikter Single-Pass + Deep-Boost)."""
+    """Konfigurationsprofil für einen Recherche-Modus (`fast`, `standard`, `deep`)."""
 
     depth: ResearchDepth
     label: str
     subtopic_count: int
-    target_word_range: str = "400–700 Wörter"
-    max_subtopic_bullets: int = 6
+    target_word_range: str = "550–950 Wörter"
+    max_subtopic_bullets: int = 8
     parallel_subtopics: int = 3
+    max_enrichment_queries: int = 2
     enable_deep_baseline: bool = False
-    enable_deep_verification: bool = False
     deep_detail_mode: bool = False
 
 
@@ -35,7 +35,6 @@ class ResearchRequest(BaseModel):
     report_format: str = Field(default="compact", min_length=1, max_length=40)
     language: str = Field(default="de", pattern=r"^(de|en)$")
     notify_email: str = Field(default="", max_length=254)
-    brain_tier: str = Field(default="auto", pattern=r"^(auto|fast|standard|deep)$")
 
 
 class SourceCitation(BaseModel):
@@ -60,7 +59,7 @@ class SubTopicPlan(BaseModel):
 
 
 class ResearchPlan(BaseModel):
-    """Strukturierter Gesamtplan für die Single-Pass-Web-Recherche."""
+    """Strukturierter Gesamtplan für die Web-Recherche."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -103,7 +102,6 @@ class ResearchJob(BaseModel):
     report_format: str = "compact"
     language: str = "de"
     notify_email: str = ""
-    brain_tier: str = Field(default="auto")
     status: JobStatus = JobStatus.QUEUED
     phase: JobPhase = JobPhase.QUEUED
     progress_percent: int = Field(default=0, ge=0, le=100)

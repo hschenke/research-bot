@@ -15,9 +15,9 @@ class ProcessingLimitsConfig(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    max_search_queries_per_subtopic: int = Field(default=3, ge=1, le=8)
-    max_finding_chars_in_synthesis: int = Field(default=2400, ge=300, le=12000)
-    max_baseline_chars_in_context: int = Field(default=2800, ge=300, le=12000)
+    max_search_queries_per_subtopic: int = Field(default=2, ge=1, le=6)
+    max_finding_chars_in_synthesis: int = Field(default=3500, ge=500, le=12000)
+    max_baseline_chars_in_context: int = Field(default=4000, ge=500, le=12000)
     max_takeaways_count: int = Field(default=5, ge=1, le=12)
 
 
@@ -48,17 +48,17 @@ class ReportFormatPreset(BaseModel):
 
 
 class DepthProfileConfig(BaseModel):
-    """Editierbares Single-Pass-Profil einer Recherche-Tiefe (inkl. Deep-Research-Optionen)."""
+    """Editierbares Profil eines Recherche-Modus (`fast`, `standard`, `deep`)."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     label: str = Field(min_length=2, max_length=120)
     subtopic_count: int = Field(ge=1, le=20)
     target_word_range: str = Field(min_length=2, max_length=80)
-    max_subtopic_bullets: int = Field(default=6, ge=1, le=15)
+    max_subtopic_bullets: int = Field(default=8, ge=1, le=15)
     parallel_subtopics: int = Field(default=3, ge=1, le=6)
+    max_enrichment_queries: int = Field(default=2, ge=0, le=5)
     enable_deep_baseline: bool = False
-    enable_deep_verification: bool = False
     deep_detail_mode: bool = False
 
     def to_depth_profile(self, depth: ResearchDepth) -> DepthProfile:
@@ -70,14 +70,14 @@ class DepthProfileConfig(BaseModel):
             target_word_range=self.target_word_range,
             max_subtopic_bullets=self.max_subtopic_bullets,
             parallel_subtopics=self.parallel_subtopics,
+            max_enrichment_queries=self.max_enrichment_queries,
             enable_deep_baseline=self.enable_deep_baseline,
-            enable_deep_verification=self.enable_deep_verification,
             deep_detail_mode=self.deep_detail_mode,
         )
 
 
 class PromptTemplatesConfig(BaseModel):
-    """Vollständig editierbare System- und User-Prompts aller Single-Pass-Phasen."""
+    """Vollständig editierbare System- und User-Prompts aller Pipeline-Phasen."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -89,8 +89,10 @@ class PromptTemplatesConfig(BaseModel):
     investigator_user_prompt: str = Field(min_length=10, max_length=8000)
     investigator_deep_system_prompt: str = Field(min_length=10, max_length=8000)
     investigator_deep_user_prompt: str = Field(min_length=10, max_length=8000)
-    deep_verification_system_prompt: str = Field(min_length=10, max_length=4000)
-    deep_verification_user_prompt: str = Field(min_length=10, max_length=8000)
+    gap_audit_system_prompt: str = Field(min_length=10, max_length=4000)
+    gap_audit_user_prompt: str = Field(min_length=10, max_length=8000)
+    enrichment_system_prompt: str = Field(min_length=10, max_length=4000)
+    enrichment_user_prompt: str = Field(min_length=10, max_length=8000)
     synthesizer_system_prompt: str = Field(min_length=10, max_length=8000)
     synthesizer_user_prompt: str = Field(min_length=10, max_length=10000)
 
@@ -133,7 +135,7 @@ class DomainConfig(BaseModel):
     fallback_plan_templates: FallbackTemplatesConfig
 
     def get_depth_profile(self, depth: ResearchDepth) -> DepthProfile:
-        """Liefert das aktive `DepthProfile` für die angeforderte Recherche-Tiefe."""
+        """Liefert das aktive `DepthProfile` für den angeforderten Modus."""
         cfg = self.depth_profiles.get(depth) or next(iter(self.depth_profiles.values()))
         return cfg.to_depth_profile(depth)
 

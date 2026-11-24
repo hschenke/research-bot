@@ -72,7 +72,7 @@ def render_prompts_tab(
                 disabled=not is_admin,
             )
 
-        with st.expander("3️⃣ Deep Research Boost (Baseline & Fact-Check)", expanded=False):
+        with st.expander("3️⃣ Deep Baseline & Global Fact-Enrichment", expanded=False):
             base_sys = st.text_area(
                 "Baseline System (`deep_baseline_system_prompt`)",
                 value=p.deep_baseline_system_prompt,
@@ -85,16 +85,28 @@ def render_prompts_tab(
                 height=115,
                 disabled=not is_admin,
             )
-            ver_sys = st.text_area(
-                "Fact-Check System (`deep_verification_system_prompt`)",
-                value=p.deep_verification_system_prompt,
+            gap_sys = st.text_area(
+                "Gap-Audit System (`gap_audit_system_prompt`)",
+                value=p.gap_audit_system_prompt,
                 height=85,
                 disabled=not is_admin,
             )
-            ver_usr = st.text_area(
-                "Fact-Check User (`deep_verification_user_prompt`)",
-                value=p.deep_verification_user_prompt,
-                height=140,
+            gap_usr = st.text_area(
+                "Gap-Audit User (`gap_audit_user_prompt`)",
+                value=p.gap_audit_user_prompt,
+                height=130,
+                disabled=not is_admin,
+            )
+            enr_sys = st.text_area(
+                "Detail-Enrichment System (`enrichment_system_prompt`)",
+                value=p.enrichment_system_prompt,
+                height=85,
+                disabled=not is_admin,
+            )
+            enr_usr = st.text_area(
+                "Detail-Enrichment User (`enrichment_user_prompt`)",
+                value=p.enrichment_user_prompt,
+                height=130,
                 disabled=not is_admin,
             )
 
@@ -131,8 +143,10 @@ def render_prompts_tab(
             investigator_user_prompt=inv_usr,
             investigator_deep_system_prompt=d_sys,
             investigator_deep_user_prompt=d_usr,
-            deep_verification_system_prompt=ver_sys,
-            deep_verification_user_prompt=ver_usr,
+            gap_audit_system_prompt=gap_sys,
+            gap_audit_user_prompt=gap_usr,
+            enrichment_system_prompt=enr_sys,
+            enrichment_user_prompt=enr_usr,
             synthesizer_system_prompt=s_sys,
             synthesizer_user_prompt=s_usr,
         )

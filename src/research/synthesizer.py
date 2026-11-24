@@ -109,7 +109,7 @@ def _build_synthesis_prompts(
     if baseline_markdown.strip():
         context_parts.append(f"Deep-Voranalyse:\n{baseline_markdown.strip()[:max_b_chars]}")
     if verification_markdown.strip():
-        context_parts.append(f"Kritische Gegenprüfung & Zusatzfakten:\n{verification_markdown.strip()[:max_b_chars]}")
+        context_parts.append(f"Nachrecherchierte Detailfakten & Gegenprüfung:\n{verification_markdown.strip()[:max_b_chars]}")
     baseline_section = ("\n" + "\n\n".join(context_parts) + "\n") if context_parts else ""
 
     focus_block = (
@@ -122,11 +122,11 @@ def _build_synthesis_prompts(
             "\n\n🏆 TOP-X / RANKING-VORGABE – SORTIERBARE VERGLEICHSTABELLE (SEHR WICHTIG):\n"
             "Dies ist eine Top-X / Ranking-Anfrage! Erstelle im Hauptteil (`body_markdown`) als "
             "zentrales allererstes Element eine saubere, hochgradig scannbare Vergleichstabelle mit THEMEN-SPEZIFISCHEN Spalten:\n"
-            "- THEMEN-METRIK STATT PROSA: Definiere für das Fachthema eine eigene, sortierbare Kennzahlen-Spalte mit konkreten Werten/Stufen "
-            "(z. B. bei Wellen/Surfen: `Wellenstärke / Höhe` & `Spot-Typ & Level`; bei Software: `Preismodell / Score`; bei Autos/Tech: `Leistung / Reichweite`).\n"
-            "- ULTRA-KOMPAKTE ZELLEN: Maximal 1–4 Wörter oder Zahlen mit Einheit pro Zelle – KEINE Fließtextsätze in Tabellenzellen, "
-            "damit die Spalten in der Benutzeroberfläche sinnvoll per Klick sortiert werden können!\n"
-            "- DETAIL-TEXT UNTER DER TABELLE: Ausführliche Erläuterungen und Fließtexte folgen erst nach der Tabelle in den Abschnitten darunter."
+            "- THEMEN-METRIK STATT PROSA: Definiere eigene, sortierbare Spalten mit harten Fakten "
+            "(z. B. bei Restaurants/Hotels/Cafés/Orten: `Bewertung`, `Durchschnittspreis`, `Adresse / Stadtteil`, `Küche / Besonderheit`; "
+            "bei Wellen/Surfen: `Wellenhöhe max. (m)`, `Wellentyp`, `Level`; bei Software/Tech: `Preis`, `Score`, `Stärke`).\n"
+            "- ULTRA-KOMPAKTE ZELLEN: Maximal 1–5 Wörter, Zahlen mit Einheit oder kurze Adresse pro Zelle – KEINE Fließtextsätze in Tabellenzellen!\n"
+            "- DETAIL-TEXT UNTER DER TABELLE: Ausführliche Einordnungen, vollständige Adressen und Quellenlinks folgen direkt unter der Tabelle."
         )
 
     sys_prompt = render_prompt_template(
@@ -157,11 +157,11 @@ def _build_synthesis_prompts(
             "\n\n🚨 STRIKTE PRIORITÄT FÜR DIESE TOP-X-ANFRAGE: "
             "Erstelle in `body_markdown` ZWINGEND als allererstes Element eine saubere, kompakte Markdown-Tabelle.\n"
             "WICHTIGE REGELN FÜR DIE TABELLENSPALTEN & SORTIERUNG:\n"
-            "1. Metriken / Messwerte (z. B. Wellenhöhe in m, Preis in €, Score, Bewertung) MÜSSEN als reine, sortierbare Zahlenwerte formatiert sein (z. B. Spaltenname `Wellenhöhe max. (m)` mit Werten wie `2.5`, `2.0`, `1.8`), KEINE Fließtextsätze in Messwert-Spalten!\n"
-            "2. Spalten für Eignung / Level / Schwierigkeit MÜSSEN mit sortierbaren Stufen nummeriert sein (z. B. `Level 1 - Einsteiger`, `Level 2 - Fortgeschrittene`, `Level 3 - Experten`).\n"
-            "3. Zeit- / Saisonspalten MÜSSEN in natürlicher Reihenfolge sortierbar sein (z. B. `1 - Frühling`, `2 - Sommer`, `3 - Herbst`, `4 - Winter` bzw. `3 - Herbst / Winter`).\n"
-            "4. KEINE Quellenspalte in die Tabelle aufnehmen (Quellenlinks gehören ausschließlich in die Stichpunkte des Textes und das Verzeichnis).\n"
-            "5. KLARES DEUTSCH OHNE DENGLISCH: Verwende natürliches, korrektes Deutsch (z. B. 'Hauptwellen-Saison' oder 'Hauptsaison für Wellen', NIEMALS Kunstwörter wie 'Hauptswell-Saison')."
+            "1. Metriken / Messwerte (z. B. Bewertung wie `4.7`, Durchschnittspreis in €, Wellenhöhe in m, Score) MÜSSEN als saubere, sortierbare Werte formatiert sein – KEINE Fließtextsätze in Messwert-Spalten!\n"
+            "2. Bei Orten, Restaurants, Hotels oder lokalen Tipps: Bewertungen, Durchschnittspreise und Adressen/Stadtteile ZWINGEND vollständig aus den Befunden übernehmen!\n"
+            "3. Spalten für Eignung / Level / Schwierigkeit mit sortierbaren Stufen nummerieren (z. B. `Level 1 - Einsteiger`, `Level 2 - Fortgeschrittene`, `Level 3 - Experten`), Saisonspalten natürlich nummerieren (`1 - Frühling` bis `4 - Winter`).\n"
+            "4. KEINE Quellenspalte in die Tabelle aufnehmen (Quellenlinks gehören in die Stichpunkte darunter und ins Quellenverzeichnis).\n"
+            "5. KLARES, NATÜRLICHES DEUTSCH ohne künstliche Wortbildungen."
         )
     return sys_prompt, user_prompt, fmt_preset.omit_wrapper_sections
 

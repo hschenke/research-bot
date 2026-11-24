@@ -134,7 +134,7 @@ class TestConciseReportsAndListMode:
         job = repo.create_job(
             ResearchRequest(
                 topic="Top 3 Badeseen – kurze Liste",
-                depth=ResearchDepth.QUICK,
+                depth=ResearchDepth.FAST,
                 report_format="list",
             )
         )
@@ -170,7 +170,7 @@ class TestEditableDomainConfigPersistenceAndSecurity:
         assert repo.get_domain_config().style.sources_heading_de == "## Meine Custom-Quellen"
 
         llm = _RecordingConciseLLM()
-        job = repo.create_job(ResearchRequest(topic="Test Custom Fachlogik", depth=ResearchDepth.QUICK))
+        job = repo.create_job(ResearchRequest(topic="Test Custom Fachlogik", depth=ResearchDepth.FAST))
         report = ResearchOrchestrator(AppSettings(), repo, llm).execute_job(job.id)
         assert report is not None
         assert "## Meine Custom-Quellen" in report.content_markdown
@@ -196,30 +196,32 @@ class TestEditableDomainConfigPersistenceAndSecurity:
             parse_and_validate_domain_yaml("a: " + ("x" * 120_000))
 
 
-def test_depth_profiles_scale_cleanly_for_single_pass_and_deep_boost() -> None:
+def test_depth_profiles_scale_cleanly_for_fast_standard_and_deep() -> None:
     cfg = load_default_domain_config()
-    assert list(ResearchDepth) == [ResearchDepth.QUICK, ResearchDepth.STANDARD, ResearchDepth.DEEP]
+    assert list(ResearchDepth) == [ResearchDepth.FAST, ResearchDepth.STANDARD, ResearchDepth.DEEP]
     assert cfg.report_formats["compact"].label == "⚡ Compact"
     assert "model_routing" not in dump_domain_config_yaml(cfg)
     assert "available_models" not in dump_domain_config_yaml(cfg)
     assert "single_pass" not in DepthProfile.__dataclass_fields__
     assert "followup_rounds" not in DepthProfileConfig.model_fields
 
-    quick = cfg.get_depth_profile(ResearchDepth.QUICK)
+    fast = cfg.get_depth_profile(ResearchDepth.FAST)
     standard = cfg.get_depth_profile(ResearchDepth.STANDARD)
     deep = cfg.get_depth_profile(ResearchDepth.DEEP)
 
-    assert quick.subtopic_count < standard.subtopic_count < deep.subtopic_count
-    assert quick.enable_deep_baseline is False
+    assert fast.subtopic_count < standard.subtopic_count < deep.subtopic_count
+    assert fast.max_enrichment_queries == 0
+    assert standard.max_enrichment_queries == 2
+    assert deep.max_enrichment_queries == 3
+    assert fast.enable_deep_baseline is False
     assert standard.enable_deep_baseline is False
     assert deep.enable_deep_baseline is True
-    assert deep.enable_deep_verification is True
     assert deep.deep_detail_mode is True
 
     for depth, expected_min, expected_max in (
-        (ResearchDepth.QUICK, 1, 3),
+        (ResearchDepth.FAST, 1, 3),
         (ResearchDepth.STANDARD, 4, 5),
-        (ResearchDepth.DEEP, 6, 8),
+        (ResearchDepth.DEEP, 5, 7),
     ):
         job = ResearchJob(id=f"j_{depth.value}", topic="QKD", depth=depth, report_format="compact", language="de")
         prof = cfg.get_depth_profile(depth)
@@ -264,8 +266,8 @@ def test_web_app_rules_tab_saves_resets_and_recovers_stale_jobs(tmp_path: Path) 
         assert [t.label for t in at.tabs] == ["🚀 Neu", "⏳ Jobs", "📚 Reports", "🎛️ Rules"]
         assert len([i for i in at.text_input if "E-Mail" in i.label]) == 0
 
-        depth_box = [sb for sb in at.selectbox if sb.label == "⚡ Depth"][0]
-        assert list(depth_box.options) == ["⚡ Quick", "🔎 Standard", "🧠 Deep"]
+        depth_box = [sb for sb in at.selectbox if sb.label == "⚡ Modus"][0]
+        assert list(depth_box.options) == ["⚡ Fast", "🔎 Standard", "🧠 Deep"]
 
         at.button(key="sidebar_nav_rules").click().run()
         assert not at.exception

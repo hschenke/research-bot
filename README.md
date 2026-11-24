@@ -6,14 +6,14 @@ Aufgebaut auf einer kostenlosen, wartungsfreien Cloud-Architektur (**AI-Brain + 
 
 ---
 
-## 🏗️ Schlanke Single-Pass-Architektur
+## 🏗️ Schlanke AI-Brain-Architektur (1:1 Modus ↔ Tier)
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
 │  1. Streamlit Web-App (Desktop / Smartphone)                         │
-│     • Thema, Format, Depth (Quick / Standard / Deep) & AI-Brain Tier │
+│     • Thema, Format, Modus (Fast / Standard / Deep = AI-Brain Tier)  │
 │     • Speichert Auftrag in Turso (`queued`)                          │
-│     • Startet lokalen Turbo-Worker (Quick) oder GitHub Actions       │
+│     • Startet lokalen Turbo-Worker (Fast) oder GitHub Actions        │
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │
                                 ▼
@@ -25,12 +25,13 @@ Aufgebaut auf einer kostenlosen, wartungsfreien Cloud-Architektur (**AI-Brain + 
                                 │
                                 ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│  3. Single-Pass Research-Pipeline (100 % AI-Brain)                   │
-│     • Phase 1: Schlanker Recherche-Plan (Quick 3 · Std 5 · Deep 8)   │
+│  3. Research-Pipeline (100 % AI-Brain · Gesunder Mittelweg)          │
+│     • Phase 1: Schlanker Recherche-Plan (Fast 3 · Std 5 · Deep 7)    │
 │     • Phase 2 (Deep): 1× Deep-Voranalyse (Primärdaten & Benchmarks)  │
-│     • Phase 3: Paralleler Single-Pass pro Teilthema via AI-Brain     │
-│     • Phase 4 (Deep): 1× Globaler Fact- & Gegenprüfungs-Pass         │
-│     • Phase 5: Redundanzfreie Berichts-Synthese & Top-X-Tabelle      │
+│     • Phase 3: Parallele Web-Recherche + Geo-Smart Maps je Teilthema │
+│     • Phase 4 (Std/Deep): 1× Globaler Gap-Audit + 2–3 Detail-Abfragen│
+│       parallel (Bewertungen, Durchschnittspreise, Adressen, Metriken)│
+│     • Phase 5: Detailreiche Synthese & sortierbare Top-X-Tabelle     │
 │     • Phase 6: Responsive HTML-E-Mail mit signiertem Direkt-Link     │
 └──────────────────────────────────────────────────────────────────────┘
 ```
@@ -41,7 +42,7 @@ Aufgebaut auf einer kostenlosen, wartungsfreien Cloud-Architektur (**AI-Brain + 
 
 ## 🛡️ Clean Code & Security Highlights
 
-- **100 % AI-Brain (1-Secret `AI_BRAIN_KEY`)**: Sämtliche Modell-Auswahl, Websearch-Tools, Seiten-Extraktion, SSRF-Schutz und Budget-Policies (0 % Free-Only Default) werden zentral im AI-Brain gesteuert und unter `🎛️ Rules → 🧠 AI-Brain Optionen` synchronisiert.
+- **100 % AI-Brain & 1:1 Modus-Verschmelzung (`AI_BRAIN_KEY`)**: Die Recherche-Modi `⚡ Fast`, `🔎 Standard` und `🧠 Deep` steuern das AI-Brain-Tier direkt 1:1. Maps Grounding (`Auto (Geo-Smart)` / `Always` / `Off`) und Free/Paid-Budget (`allow_paid`, 0 % Free-Only Default) werden unter `🎛️ Rules → 🧠 AI-Brain Optionen` synchronisiert.
 - **Zero SQL Duplication**: Einheitliches `SqlResearchRepository` über `SqlExecutor` für SQLite (WAL) und Turso Cloud (HTTPS Hrana v2) mit 100 % parametrisierten Queries (`?`).
 - **Default-Deny Auth & Brute-Force-Schutz**: Bei gesetztem `APP_PASSWORD` schützt eine Rate-Limited Login-Schranke die App (30-Tage-Session-Cookie); E-Mails enthalten signierte **Read-Only HMAC-Tokens**.
 - **Safe Rendering & Secret Hygiene**: Alle Secrets tragen `repr=False`; URLs, Markdown-Links und HTML-E-Mails werden strikt bereinigt.
@@ -56,13 +57,13 @@ research-bot/
 │   ├── run_research.yaml          # Hintergrund-Worker (workflow_dispatch + Watchdog-Cron)
 │   └── ci.yaml                    # Automatisches Linting (Ruff + Bandit) & Tests (Pytest)
 ├── config/
-│   └── settings.yaml              # Deklarative Fachlogik (Prompts, Stil, Formate, Depth-Profile, Limits)
+│   └── settings.yaml              # Deklarative Fachlogik (Prompts, Stil, Formate, Modus-Profile, Limits)
 ├── src/
 │   ├── config/                    # YAML-Domain-Loader, Konstanten & typisierte AppSettings
 │   ├── domain/                    # Enums, Exception-Hierarchie, DomainConfig & Modelle
 │   ├── security/                  # Input-/YAML-Validator, URL-Sanitization, HMAC-Auth & Rate-Limiter
 │   ├── storage/                   # SqlExecutor (SQLite & Turso) + SqlResearchRepository
-│   ├── research/                  # BrainResearchGateway, Planner, Single-Pass Investigator, Synthesizer, Orchestrator
+│   ├── research/                  # BrainResearchGateway, Planner, Investigator, FactEnricher, Synthesizer, Orchestrator
 │   ├── worker/                    # GitHubActionsDispatcher, LocalBackgroundRunner & CLI-Worker
 │   ├── notifications/             # Responsiver HTML-Mail-Renderer & Resend/SMTP-Versand
 │   └── ui/                        # Schlanke Streamlit-Views inkl. AI-Brain Optionen & Rules-Editor

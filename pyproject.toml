@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "research-bot"
-version = "0.17.0"
+version = "0.17.1"
 description = "Autonomer, hintergrundfähiger Single-Pass Web-Research-Bot mit zentralem AI-Brain, Streamlit-UI, Turso-Persistenz, GitHub-Actions-Worker und E-Mail-Benachrichtigung."
 readme = "README.md"
 requires-python = ">=3.11"

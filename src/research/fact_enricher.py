@@ -164,10 +164,16 @@ def _run_search_and_batch_extract(
 
     search_results: list[tuple[str, list[SourceCitation]]] = []
     all_citations: list[SourceCitation] = []
+    topic_is_local = has_local_place_intent(job.topic, job.focus_instructions)
 
     with ThreadPoolExecutor(max_workers=min(5, len(queries)), thread_name_prefix="enrich-s") as pool:
         futs = {
-            pool.submit(search_fn, q, max_results=6, prefer_maps=False): (idx, q)
+            pool.submit(
+                search_fn,
+                q,
+                max_results=6,
+                prefer_maps=topic_is_local or has_local_place_intent(q),
+            ): (idx, q)
             for idx, q in enumerate(queries)
         }
         ordered_hits: list[tuple[int, str, list[SourceCitation]]] = []
@@ -220,7 +226,7 @@ def _run_search_and_batch_extract(
     evidence_blocks: list[str] = []
     for q, cites in search_results:
         lines = [f"### Suche: {q}"]
-        for c in cites[:5]:
+        for c in cites[:6]:
             snip = f" — {c.snippet}" if c.snippet else ""
             lines.append(f"- [{c.title}]({c.url}){snip}")
         if len(lines) > 1:

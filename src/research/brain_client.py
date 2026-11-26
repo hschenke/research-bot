@@ -88,7 +88,7 @@ def convert_brain_citations(raw_citations: Sequence[Any]) -> list[SourceCitation
             continue
         seen_urls.add(safe_url)
         title = str(getattr(item, "title", "") or "").strip()[:200]
-        snippet = str(getattr(item, "snippet", "") or "").strip()[:400]
+        snippet = str(getattr(item, "snippet", "") or "").strip()[:650]
         citations.append(SourceCitation(url=safe_url, title=title, snippet=snippet))
     return citations
 

@@ -481,8 +481,20 @@ class TestSinglePassAndEnrichmentPipeline:
             assert "google.com/maps" not in fc["url"]
             assert "restaurantguru.de" in fc["url"]
 
-        # Geo-Smart Maps aktiv bei Subtopic-Asks unter maps_mode='auto'
+        # Geo-Smart Maps aktiv bei Subtopic-Asks UND lokalen Einzel-Entitäts-Suchen unter maps_mode='auto'
         assert all(c["use_maps"] is True for c in ask_calls)
+        assert all(c["use_maps"] is True for c in search_calls)
+        # Lange ai_brain v0.22.1 Maps-Snippets (> 400 Zeichen) dürfen nicht abgeschnitten werden
+        long_maps_snippet = "4,7 ★ (184 Bewertungen) · " + ("Adresse: Hönower Str. 62, 12623 Berlin · " * 12)
+        converted = BrainResearchGateway(brain=brain).search_web("AN LA NO Berlin", prefer_maps=True)
+        assert converted
+        from src.research.brain_client import convert_brain_citations
+
+        kept = convert_brain_citations(
+            [BrainCitation(url="https://maps.google.com/?q=anlano", title="AN LA NO", snippet=long_maps_snippet)]
+        )
+        assert len(kept[0].snippet) > 450
+
         synth_prompt = struct_calls[-1]["prompt"]
         assert "Nachrecherchierte Detailfakten & Gegenprüfung:" in synth_prompt
         assert "Hönower Str. 62, 12623 Berlin" in synth_prompt

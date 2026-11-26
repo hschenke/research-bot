@@ -87,8 +87,8 @@ wheels = [
 
 [[package]]
 name = "bot-dashboard"
-version = "0.21.0"
-source = { git = "https://github.com/hschenke/bot-dashboard.git?rev=main#5019d31c56fe9004efe2a1a6d67d29e1d4a7ccff" }
+version = "0.22.1"
+source = { git = "https://github.com/hschenke/bot-dashboard.git?rev=main#a09926b724215b2ba22f0777a9b2356b8e738d67" }
 dependencies = [
     { name = "beautifulsoup4" },
     { name = "defusedxml" },
@@ -1769,7 +1769,7 @@ wheels = [
 
 [[package]]
 name = "research-bot"
-version = "0.17.0"
+version = "0.17.1"
 source = { editable = "." }
 dependencies = [
     { name = "bot-dashboard" },

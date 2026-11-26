@@ -262,6 +262,52 @@ class BrainResearchGateway:
 
         return self.generate_text(prompt, system_instruction=system_instruction)
 
+    def search_web(
+        self,
+        query: str,
+        *,
+        max_results: int = 6,
+        prefer_maps: bool = False,
+    ) -> list[SourceCitation]:
+        """Führt eine schnelle, reine Websuche (0 LLM-Calls) über `brain.search(...)` aus."""
+        self._check_cancelled()
+        eff_tier, eff_paid, eff_maps = self._get_call_options()
+        resolved_maps = True if (eff_maps is None and prefer_maps) else eff_maps
+        search_kwargs: dict[str, Any] = {
+            "tier": eff_tier,
+            "language": self._language,
+            "max_results": max(1, min(int(max_results), 12)),
+            "allow_paid": eff_paid,
+            "on_action": self._on_action,
+        }
+        if resolved_maps is not None:
+            search_kwargs["use_maps"] = resolved_maps
+        try:
+            res = self._brain.search(query, **search_kwargs)
+        except JobCancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("AI-Brain search() für '%s' fehlgeschlagen: %s", query[:60], exc)
+            return []
+        return convert_brain_citations(getattr(res, "citations", ()))
+
+    def fetch_page_text(self, url: str, *, max_chars: int = 2600) -> tuple[str, str] | None:
+        """Lädt bereinigten Volltext einer Detailseite über `brain.fetch_page(...)` (SSRF-geschützt)."""
+        self._check_cancelled()
+        _eff_tier, eff_paid, _ = self._get_call_options()
+        try:
+            page = self._brain.fetch_page(url, allow_paid=eff_paid)
+        except JobCancelledError:
+            raise
+        except Exception as exc:
+            logger.debug("AI-Brain fetch_page() für '%s' übersprungen: %s", url[:60], exc)
+            return None
+        text = str(getattr(page, "text_content", "") or "").strip()
+        if not text:
+            return None
+        title = str(getattr(page, "title", "") or url).strip()[:160]
+        return title, text[:max_chars]
+
     def close(self) -> None:
         """Schließt eine selbst eröffnete AI-Brain-Verbindung sauber."""
         if self._owns_brain:

@@ -19,7 +19,7 @@ class DepthProfile:
     target_word_range: str = "550–950 Wörter"
     max_subtopic_bullets: int = 8
     parallel_subtopics: int = 3
-    max_enrichment_queries: int = 2
+    max_enrichment_queries: int = 5
     enable_deep_baseline: bool = False
     deep_detail_mode: bool = False
 

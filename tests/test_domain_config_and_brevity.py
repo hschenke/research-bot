@@ -211,8 +211,8 @@ def test_depth_profiles_scale_cleanly_for_fast_standard_and_deep() -> None:
 
     assert fast.subtopic_count < standard.subtopic_count < deep.subtopic_count
     assert fast.max_enrichment_queries == 0
-    assert standard.max_enrichment_queries == 2
-    assert deep.max_enrichment_queries == 3
+    assert standard.max_enrichment_queries == 5
+    assert deep.max_enrichment_queries == 8
     assert fast.enable_deep_baseline is False
     assert standard.enable_deep_baseline is False
     assert deep.enable_deep_baseline is True

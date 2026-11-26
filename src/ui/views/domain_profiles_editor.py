@@ -61,11 +61,11 @@ def _render_single_depth_inputs(
         enrich_q = st.number_input(
             "Fact-Enrichment",
             0,
-            5,
+            10,
             prof.max_enrichment_queries,
             disabled=not is_admin,
             key=f"dcfg_dp_eq_{k}",
-            help="Parallele Detail-Nachfragen für fehlende Bewertungen, Preise, Adressen oder Kennzahlen (0 = reiner Single-Pass).",
+            help="Parallele Einzel-Entitäts-Abfragen für fehlende Bewertungen, Preise, Adressen & Links (0 = reiner Single-Pass).",
         )
 
     r3c1, r3c2 = st.columns(2)

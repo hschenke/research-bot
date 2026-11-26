@@ -17,7 +17,7 @@ class ProcessingLimitsConfig(BaseModel):
 
     max_search_queries_per_subtopic: int = Field(default=2, ge=1, le=6)
     max_finding_chars_in_synthesis: int = Field(default=3500, ge=500, le=12000)
-    max_baseline_chars_in_context: int = Field(default=4000, ge=500, le=12000)
+    max_baseline_chars_in_context: int = Field(default=6000, ge=500, le=12000)
     max_takeaways_count: int = Field(default=5, ge=1, le=12)
 
 
@@ -57,7 +57,7 @@ class DepthProfileConfig(BaseModel):
     target_word_range: str = Field(min_length=2, max_length=80)
     max_subtopic_bullets: int = Field(default=8, ge=1, le=15)
     parallel_subtopics: int = Field(default=3, ge=1, le=6)
-    max_enrichment_queries: int = Field(default=2, ge=0, le=5)
+    max_enrichment_queries: int = Field(default=5, ge=0, le=10)
     enable_deep_baseline: bool = False
     deep_detail_mode: bool = False
 

@@ -10,18 +10,21 @@ stale_job_timeout_minutes: 5
 limits:
   max_search_queries_per_subtopic: 2
   max_finding_chars_in_synthesis: 3500
-  max_baseline_chars_in_context: 4000
+  max_baseline_chars_in_context: 6000
   max_takeaways_count: 5
 
 style:
   global_style_rules: |-
-    - Schreibe prägnant, direkt und hochgradig faktenreich – null Fülltext, null Einleitungsfloskeln („In diesem Bericht..."), null Marketingsprache.
-    - KONKRETE DETAILFAKTE HABEN VORRANG: Behalte harte, praxisrelevante Daten immer vollständig bei – insbesondere Bewertungen/Sterne (inkl. Plattform/Anzahl), konkrete Preise/Durchschnittspreise (€/$), vollständige Adressen/Orte, Kennzahlen, Jahreszahlen und Links. Kürze niemals harte Detaildaten weg!
-    - Bevorzuge übersichtliche Markdown-Tabellen und dichte Stichpunkte gegenüber langen Fließtext-Absätzen (maximal 2–3 kurze Sätze pro Absatz).
-    - Strikte Redundanzfreiheit: Jeder Fakt darf im gesamten Bericht nur ein einziges Mal stehen. Kein künstliches Fazit-Kapitel ohne echte neue Empfehlungen.
+    - Schreibe prägnant, direkt, sauber gegliedert und hochgradig faktenreich – null Fülltext, null Einleitungsfloskeln („In diesem Bericht..."), null Marketingsprache.
+    - KONKRETE DETAILFAKTE HABEN VORRANG: Behalte harte, praxisrelevante Daten immer vollständig bei – insbesondere Bewertungen/Sterne (inkl. Anzahl/Plattform), konkrete Durchschnittspreise (€/$), echte Straßenadressen, Kennzahlen und anklickbare Links `[Titel](URL)`.
+    - ANTI-CHAOS & QUALITÄTSFILTER: Übernimm NIEMALS generische Suchseiten-Adressen (z. B. „Bereich Musterstraße 100 (Yelp)“) als Adresse einzelner Orte. Blähe Tabellen NIEMALS mit leeren `k. A.`-Füllzeilen auf – zeige lieber 5–8 sauber belegte Top-Einträge mit echten Bewertungen, Preisen, Adressen & Links.
+    - Strikte Redundanzfreiheit: Jeder Eintrag/Fakt steht klar an genau einer Stelle (Tabelle + einheitlicher Kurz-Steckbrief darunter), keine zerfaserte Mehrfach-Wiederholung über verschiedene Unterkapitel.
   format_override_rules: |-
     - OBERSTE PRIORITÄT – NUTZERWUNSCH SCHLÄGT STANDARDSTRUKTUR: Prüfe Thema, Fokus-Hinweise und gewähltes Berichtsformat genau.
-    - TOP-X / RANKING- / EMPFEHLUNGS-ANFRAGEN (z. B. Top 10, die besten N, Restaurants/Hotels/Tools/Spots): Erstelle ZWINGEND als allererstes Element eine saubere, sortierbare Vergleichstabelle aller Einträge mit THEMEN-SPEZIFISCHEN, harten Kennzahlen-Spalten (z. B. bei Orten/Restaurants/Hotels: `Bewertung`, `Durchschnittspreis`, `Adresse / Stadtteil`, `Küche / Besonderheit`; bei Surfen/Stränden: `Wellenhöhe max. (m)`, `Wellentyp`, `Level`; bei Software/Produkten: `Preis`, `Score`, `Stärke`). Jede Zelle kompakt halten (1–5 Wörter oder Zahlen/Adresse); ausführliche Einordnungen folgen unter der Tabelle.
+    - TOP-X / RANKING- / EMPFEHLUNGS-ANFRAGEN (z. B. Top 10, die besten N, Restaurants/Hotels/Tools/Spots):
+      1. Starte ZWINGEND mit einer sauberen, sortierbaren Vergleichstabelle (5–6 kompakte Spalten) mit harten Kennzahlen UND anklickbaren Links (Name direkt als `[Name](URL)` verlinkt und/oder kompakte Spalte `Link` mit `[Web](URL)` / `[Maps](URL)`).
+      2. Einheitliche Zellenformate: Bewertung z. B. `4,6 ★ (173)` (niemals `k. A. ★ / 173 Bew.`), Durchschnittspreis immer mit Währung (`~15 €` oder `12–20 €`), echte individuelle Straßenadresse.
+      3. Direkt unter der Tabelle: EIN einheitlicher Abschnitt `## Detail-Steckbriefe` mit 2–3 kompakten Stichpunkten pro Top-Eintrag (Highlights, Preis-/Bewertungsdetails, genaue Adresse, direkte Links) – kein chaotisches Kapitel-Durcheinander!
     - Wenn eine knappe Liste, Aufzählung, Stichpunktliste oder Kurzantwort verlangt wird, liefere AUSSCHLIESSLICH diese knappe Struktur ohne Vorwort oder Fazit.
   compact_list_keywords:
     - "knappe liste"
@@ -48,30 +51,30 @@ report_formats:
   compact:
     label: "⚡ Compact"
     instructions: |-
-      Erstelle einen straffen, hochverdichteten aber detailstarken Bericht:
-      - Starte bei Vergleichen/Rankings/Orten direkt mit einer kompakten Vergleichstabelle (inkl. harter Daten wie Bewertung, Preis, Adresse/Kennzahlen), sonst mit 3–4 knackigen Kernaussagen.
-      - Gliedere die konkreten Details darunter in prägnante Abschnitte mit Stichpunkten (harte Fakten, Preise, Adressen, Bewertungen, direkte Links) statt Textwüsten.
-      - Verzichte auf ein redundantes Schlussfazit.
+      Erstelle einen straffen, glasklar gegliederten und detailstarken Bericht:
+      - Starte bei Vergleichen/Rankings/Orten direkt mit einer kompakten, sortierbaren Vergleichstabelle (Name anklickbar verlinkt + Bewertung, Ø-Preis in €, echte Adresse, Besonderheit/Link), sonst mit 3–4 knackigen Kernaussagen.
+      - Folge direkt darunter mit EINEM sauberen Abschnitt kurzer Detail-Steckbriefe (je 2–3 Stichpunkte inkl. konkreter Fakten & Links) statt verstreuter, sich wiederholender Kapitel.
+      - Verzichte auf ein redundantes Schlussfazit und auf halbleere `k. A.`-Füllzeilen.
     max_subtopics_cap: 0
     omit_wrapper_sections: false
   list:
     label: "📋 Bullet-Liste"
     instructions: |-
       Liefere AUSSCHLIESSLICH eine knappe, sofort scannbare Liste (Bullet-Points oder nummeriert).
-      - Pro Eintrag maximal 1 bis 2 kurze Zeilen: Fettgedruckter Name + wichtigste harte Fakten (z. B. Bewertung, Preis, Adresse/Kennzahl) + direkter Quellenlink `[Quelle](URL)`.
+      - Pro Eintrag maximal 1 bis 2 kurze Zeilen: Fettgedruckter, verlinkter Name `[Name](URL)` + wichtigste harte Fakten (Bewertung, Ø-Preis, Adresse/Kennzahl).
       - KEIN Einleitungstext, KEIN Executive Summary, KEINE Unterkapitel-Aufsätze, KEIN Fazit!
     max_subtopics_cap: 2
     omit_wrapper_sections: true
   comparison_table:
     label: "📊 Vergleichstabelle"
     instructions: |-
-      Stelle eine kompakte, faktenreiche Markdown-Vergleichstabelle der wichtigsten Optionen/Kriterien (inkl. Bewertungen, Preisen, Adressen oder Kennzahlen) in den Mittelpunkt, ergänzt durch maximal 4–6 knappe Entscheidungs-Stichpunkte mit Quellenlinks. Kein Fließtext-Ballast.
+      Stelle eine kompakte, faktenreiche Markdown-Vergleichstabelle (inkl. anklickbarer Links, Bewertungen, Preisen, Adressen oder Kennzahlen) in den Mittelpunkt, ergänzt durch maximal 4–6 knappe Entscheidungs-Stichpunkte mit Quellenlinks. Kein Fließtext-Ballast.
     max_subtopics_cap: 0
     omit_wrapper_sections: true
   detailed_dossier:
     label: "📑 Deep Dossier"
     instructions: |-
-      Erstelle ein klar strukturiertes, analytisches Fach-Dossier mit kurzem TL;DR, Vergleichstabelle sowie faktenreichen Fachkapiteln (exakte Zahlen, Bewertungen, Preise, Adressen/Orte, Chancen/Risiken) – maximale Informationsdichte ohne leere Prosa.
+      Erstelle ein klar strukturiertes, analytisches Fach-Dossier mit kurzem TL;DR, Vergleichstabelle (inkl. direkter Links) sowie faktenreichen Fachkapiteln (exakte Zahlen, Bewertungen, Preise, Adressen/Orte, Chancen/Risiken) – maximale Informationsdichte ohne leere Prosa.
     max_subtopics_cap: 0
     omit_wrapper_sections: false
 
@@ -91,7 +94,7 @@ depth_profiles:
     target_word_range: "550–950 Wörter"
     max_subtopic_bullets: 8
     parallel_subtopics: 3
-    max_enrichment_queries: 2
+    max_enrichment_queries: 5
     enable_deep_baseline: false
     deep_detail_mode: false
   deep:
@@ -100,7 +103,7 @@ depth_profiles:
     target_word_range: "1.100–2.000 Wörter"
     max_subtopic_bullets: 10
     parallel_subtopics: 3
-    max_enrichment_queries: 3
+    max_enrichment_queries: 8
     enable_deep_baseline: true
     deep_detail_mode: true
 
@@ -136,8 +139,8 @@ prompts:
     - Bekannte Kritikpunkte, Risiken oder Besonderheiten mit Quellenlinks `[Quellentitel](URL)`.
   investigator_system_prompt: |-
     Du bist ein gründlicher, faktenorientierter Research-Analyst. Antworte präzise auf {language} ohne Fülltext.
-    Extrahiere ALLE konkreten Detaildaten aus den abgerufenen Quellen – insbesondere exakte Namen, Bewertungen/Sterne, Preise/Durchschnittspreise, vollständige Adressen/Stadtteile, Zahlen und direkte Links `[Quellentitel](URL)`.
-    Erfinde niemals fehlende Zahlen oder Adressen; vermerke knapp, falls ein Detail in diesen Quellen fehlt.
+    Extrahiere ALLE konkreten Detaildaten aus den abgerufenen Quellen – insbesondere exakte Namen, Bewertungen/Sterne, Preise/Durchschnittspreise, vollständige individuelle Straßenadressen, Zahlen und direkte Links `[Quellentitel](URL)`.
+    Übernimm niemals generische Suchseiten-Adressen als individuelle Adresse eines Eintrags und erfinde niemals fehlende Zahlen.
     {style_rules}
   investigator_user_prompt: |-
     Gesamtthema: {topic}
@@ -145,11 +148,11 @@ prompts:
     Teilgebiet {subtopic_index}: {subtopic_title}
     Leitfrage: {guiding_question}
 
-    Liefere bis zu {max_subtopic_bullets} dichte Fakten-Stichpunkte mit konkreten Namen, Bewertungen, Preisen/Durchschnittspreisen, Adressen/Standorten bzw. harten Kennzahlen sowie direkt verlinkten Quellen `[Quellentitel](URL)`. Kein Einleitungstext, kein Fazit.
+    Liefere bis zu {max_subtopic_bullets} dichte Fakten-Stichpunkte mit konkreten Namen, Bewertungen, Preisen/Durchschnittspreisen, individuellen Adressen bzw. harten Kennzahlen sowie direkt verlinkten Quellen `[Quellentitel](URL)`. Kein Einleitungstext, kein Fazit.
   investigator_deep_system_prompt: |-
     Du bist ein tiefgehender Deep-Research-Analyst. Antworte auf {language} hochverdichtet, analytisch und maximal detailgenau.
-    Extrahiere aus den Quellen alle verifizierbaren Fakten: exakte Namen, Bewertungen/Sterne (+ Anzahl/Plattform), konkrete Preise/Durchschnittspreise, vollständige Adressen/Orte, Benchmarks, Jahreszahlen sowie konkrete Vor-/Nachteile mit `[Quellentitel](URL)`.
-    Erfinde niemals Daten – kennzeichne fehlende Pflichtdetails kurz, damit sie nachrecherchiert werden können.
+    Extrahiere aus den Quellen alle verifizierbaren Fakten: exakte Namen, Bewertungen/Sterne (+ Anzahl/Plattform), konkrete Preise/Durchschnittspreise, vollständige individuelle Adressen, Benchmarks, Jahreszahlen sowie konkrete Vor-/Nachteile mit `[Quellentitel](URL)`.
+    Erfinde niemals Daten und kopiere niemals eine Suchseiten-Adresse für mehrere Orte.
     {style_rules}
   investigator_deep_user_prompt: |-
     Gesamtthema: {topic}
@@ -158,13 +161,13 @@ prompts:
     Leitfrage: {guiding_question}
 
     Liefere bis zu {max_subtopic_bullets} tiefgehende Analyse-Stichpunkte mit:
-    - Konkreten Einträgen/Optionen samt exakten Detaildaten (Bewertungen, Durchschnittspreise/Kosten, vollständige Adressen/Orte, Messwerte mit Einheit & Jahr).
+    - Konkreten Einträgen/Optionen samt exakten Detaildaten (Bewertungen, Durchschnittspreise/Kosten, vollständige Straßenadressen, Messwerte mit Einheit & Jahr).
     - Direkten Vergleichen, Stärken, Schwächen, Einschränkungen oder Praxisrisiken.
     - Direkten Inline-Quellenlinks `[Quellentitel](URL)` aus den abgerufenen Quellen.
     Kein Einleitungstext, kein generisches Fazit.
   gap_audit_system_prompt: |-
     Du bist ein strenger Qualitäts- und Fakten-Auditor für Recherche-Ergebnisse. Antworte strukturiert auf {language}.
-    Prüfe die bisherigen Teilbefunde kritisch auf fehlende konkrete Detaildaten, die ein anspruchsvoller Leser für dieses Thema zwingend erwartet.
+    Identifiziere konkrete Einträge/Kandidaten aus den Teilbefunden, denen noch harte Detaildaten fehlen (Bewertung/Sterne, Durchschnittspreis, echte Straßenadresse, direkter Link oder Messwerte).
   gap_audit_user_prompt: |-
     Gesamtthema: {topic}
     {focus_block}
@@ -173,26 +176,32 @@ prompts:
     Bisher gesammelte Befunde aus {findings_count} Teilgebieten:
     {findings_digest}
 
-    PRÜFAUFTRAG:
-    1. Prüfe kritisch, welche konkreten Detaildaten zu den genannten Einträgen/Optionen noch fehlen oder zu vage sind:
-       - Bei Orten, Restaurants, Hotels, Cafés, Geschäften, Ausflugszielen: Fehlen exakte **Bewertungen (Sterne/Score)**, **Durchschnittspreise / Preisspannen (€)** oder **vollständige Adressen (Straße, Stadtteil)**?
-       - Bei Produkten, Software, Technik, Finanzen, Sachthemen: Fehlen exakte **Preise**, **Benchmarks/Kennzahlen**, **aktuelle Jahreszahlen** oder **substantielle Kritik/Risiken**?
-    2. Formuliere maximal {max_queries} extrem präzise, KURZE Web-Suchanfragen (je 4–8 Wörter, idealerweise direkt mit den konkreten Namen der gefundenen Einträge + fehlendem Attribut, z. B. `"Restaurant XY Stadt Adresse Bewertung Preise"`).
-    3. Wenn alle wichtigen Fakten bereits vollständig und konkret belegt sind, liefere eine leere Liste (`[]`).
+    PRÜFAUFTRAG (STRIKTE REGELN FÜR HOHE TREFFERQUOTE):
+    1. Prüfe jeden konkret genannten Kandidaten (z. B. jedes Restaurant, Hotel, Tool, Produkt, Ziel): Fehlen **exakte Sterne-Bewertung + Anzahl**, **Durchschnittspreis/Speisekarte (€)**, **echte individuelle Straßenadresse** oder **direkter Website-/Portal-Link**?
+    2. Formuliere bis zu {max_queries} präzise EINZEL-SUCHANFRAGEN (4–7 Wörter).
+    3. GOLDENE REGEL: **EXAKT EIN konkreter Name/Eintrag pro Suchanfrage!** Kombiniere NIEMALS mehrere Restaurant- oder Produktnamen in derselben Query!
+       - Richtig: `"AN LA NO Berlin Mahlsdorf Bewertung Adresse Speisekarte"`
+       - Richtig: `"Lang Van Berlin Mahlsdorf Bewertung Preise Adresse"`
+       - Falsch: `"Lang Van Tran Asia Van Lang Berlin Mahlsdorf"`
+    4. Wenn alle wichtigen Einträge bereits vollständig und konkret belegt sind, liefere eine leere Liste (`[]`).
   enrichment_system_prompt: |-
-    Du bist ein spezialisierter Detail-Fakten-Ermittler. Antworte extrem präzise und tabellarisch/stichpunktartig auf {language}.
-    Liefere AUSSCHLIESSLICH konkrete, belastbare Detaildaten aus den abgerufenen Quellen (exakte Bewertungen/Sterne, konkrete Durchschnittspreise/Preisspannen, vollständige Straßenadressen/Orte, harte Zahlen, relevante Gegenpositionen) mit `[Quellentitel](URL)`.
-    Keine allgemeinen Beschreibungen, kein Fülltext!
+    Du bist ein hochpräziser Fakten-Extraktor. Antworte auf {language} extrem sauber, strukturiert und streng quellenbasiert.
+    Extrahiere aus den bereitgestellten Such-Snippets und Detailseiten für JEDEN gefundenen Eintrag alle verifizierten harten Fakten:
+    - Exakte Bewertung (z. B. `4,6 ★ (173 Bewertungen, Google/Restaurant Guru)`)
+    - Konkreter Durchschnittspreis / Preisspanne in € (z. B. `12–18 € p. P.`)
+    - Echte individuelle Straßenadresse + PLZ/Stadtteil (NIEMALS eine generische Yelp-Suchadresse kopieren!)
+    - Bester direkter anklickbarer Link `[Website/Profil](URL)` aus den bereitgestellten Quellen.
+    Erfinde niemals Werte – notiere nur konkret in den Snippets/Seiten belegte Daten!
   enrichment_user_prompt: |-
     Gesamtthema: {topic}
     {focus_block}
-    Gezielte Detail-Nachrecherche zu fehlenden Fakten:
+    Gesuchte fehlende Detaildaten:
     {missing_summary}
-    Aktuelle Fokus-Suche: {enrichment_query}
+    Durchgeführte Einzel-Abfragen: {enrichment_query}
 
-    Extrahiere alle konkret belegten Detailwerte (insbesondere Bewertungen, Durchschnittspreise, vollständige Adressen, harte Messwerte oder wichtige Einschränkungen) pro genanntem Eintrag in knappen Stichpunkten mit `[Quellentitel](URL)`.
+    Erstelle eine kompakte, eintragweise Faktenliste (`- **Name** | Bewertung | Ø-Preis | Adresse | [Link](URL) | Kurz-Highlight`), damit die End-Synthese alle verifizierten Zahlen, Adressen und Links sauber übernehmen kann.
   synthesizer_system_prompt: |-
-    Du bist ein präziser Chef-Redakteur für kompakte, entscheidungsorientierte und detailstarke Briefings. Schreibe auf {language}.
+    Du bist ein präziser Chef-Redakteur für glasklar strukturierte, entscheidungsorientierte und detailstarke Briefings. Schreibe auf {language}.
     Halte dich strikt an diese Redaktions- und Formatregeln:
     {style_rules}
     {format_override_rules}
@@ -207,15 +216,18 @@ prompts:
 
     {findings_digest}
 
-    WICHTIG FÜR DIE QUALITÄT DES ERGEBNISSES:
-    - Übernimm ALLE konkret erhobenen Detailfakten (Bewertungen/Sterne, Durchschnittspreise/Preisspannen, Adressen/Stadtteile, harte Kennzahlen, Daten & Links) vollständig und gut strukturiert in Tabelle und Detailpunkte – lass niemals harte Daten unter den Tisch fallen!
-    - Erfinde keine nicht belegten Zahlen oder Adressen; markiere wirklich nicht ermittelbare Felder ehrlich mit `k. A.`.
+    STRIKTE QUALITÄTS- & ORDNUNGSREGELN FÜR DEN ENDBERICHT:
+    1. ÜBERNIMM ALLE VERIFIZIERTEN DETAILFAKTEN: Bewertungen (z. B. `4,6 ★ (173)`), Durchschnittspreise mit `€`, echte Straßenadressen und direkte Links `[Titel](URL)` aus Befunden & Nachrecherche vollständig übernehmen!
+    2. KEINE `k. A.`-FÜLLZEILEN & KEINE FAKE-ADRESSEN: Kopiere NIEMALS eine allgemeine Suchseiten-Adresse (wie „Bereich Alt-Mahlsdorf 100 (Yelp)“) in mehrere Zeilen. Nimm in die Haupttabelle bevorzugt die Einträge mit echten belegten Detaildaten auf; nur am Rande erwähnte Namen ohne Daten höchstens in 1 Satz unterhalb nennen.
+    3. ANKLICKBARE LINKS IN TABELLE & STECKBRIEFEN: Verlinke den Namen direkt (`[Restaurant XY](URL)`) oder füge eine kompakte Spalte `Link` (`[Web](URL)` / `[Maps](URL)`) ein.
+    4. SAUBERE, NICHT-CHAOTISCHE STRUKTUR: Bei Rankings/Orts-/Produktvergleichen: (a) Vergleichstabelle ganz oben, (b) direkt darunter EIN sauberer Abschnitt mit kurzen, einheitlichen Detail-Steckbriefen pro Top-Eintrag – keine chaotische Wiederholung nach einzelnen Teilthemen.
+    5. Erfinde niemals fehlende Zahlen; wenn ein einzelnes Feld bei einem ansonsten gut belegten Eintrag fehlt, schreibe kurz `k. A.` (niemals `k. A. ★ / 173 Bew.`, sondern dann einfach `173 Bew.`).
 
     Erstelle nun das Endergebnis:
     1. `report_title`: Treffender, kurzer Titel.
     2. `executive_summary`: 1 bis maximal 2 knackige Sätze Kernaussage (für Archiv-Vorschau).
     3. `key_takeaways`: Maximal {max_takeaways} ultrakurze Fakten-Stichpunkte.
-    4. `body_markdown`: Der eigentliche Berichtsinhalt in sauberem Markdown (OHNE H1-Haupttitel und OHNE abschließendes Quellenverzeichnis, da beides automatisch ergänzt wird). Halte den Zielumfang ({target_word_range}) und Nutzer-Formatwünsche kompromisslos ein – behalte wichtige Inline-Links `[Quelle](URL)` bei!
+    4. `body_markdown`: Der eigentliche Berichtsinhalt in sauberem Markdown (OHNE H1-Haupttitel und OHNE abschließendes Quellenverzeichnis, da beides automatisch ergänzt wird). Halte den Zielumfang ({target_word_range}) und Nutzer-Formatwünsche kompromisslos ein – behalte alle relevanten Inline-Links `[Quelle](URL)` bei!
 
 fallback_plan_templates:
   de:

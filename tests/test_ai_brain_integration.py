@@ -10,7 +10,9 @@ import pytest
 from ai_brain import (
     AppBrainPolicy,
     BrainCitation,
+    BrainFetchedPage,
     BrainGenerationResult,
+    BrainSearchResult,
     BrainTier,
 )
 from ai_brain.exceptions import BrainProviderError
@@ -67,6 +69,64 @@ class _FakeBrain:
         self.saved_policies.append(policy)
         return policy
 
+    def search(
+        self,
+        query: str,
+        *,
+        tier: BrainTier | str = BrainTier.STANDARD,
+        language: str = "de",
+        max_results: int = 8,
+        allow_paid: bool | None = None,
+        use_maps: bool | None = None,
+        on_action: Any = None,
+    ) -> BrainSearchResult:
+        _ = on_action
+        self.calls.append(
+            (
+                "search",
+                {
+                    "query": query,
+                    "tier": tier,
+                    "language": language,
+                    "max_results": max_results,
+                    "allow_paid": allow_paid,
+                    "use_maps": use_maps,
+                },
+            )
+        )
+        slug = "-".join(query.lower().split()[:3])
+        return BrainSearchResult(
+            query=query,
+            tier=BrainTier(str(tier)),
+            citations=[
+                BrainCitation(
+                    url=f"https://www.yelp.de/search?find_desc={slug}&find_loc=Alt-Mahlsdorf+100",
+                    title="Yelp Suche (soll nicht gescrapt werden)",
+                    snippet="Allgemeine Suchliste",
+                ),
+                BrainCitation(
+                    url=f"https://www.google.com/maps/place/?q={slug}",
+                    title="Google Maps Shell (soll nicht gescrapt werden)",
+                    snippet="Maps Link",
+                ),
+                BrainCitation(
+                    url=f"https://restaurantguru.de/{slug}-berlin",
+                    title=f"{query[:30]} – Restaurant Guru",
+                    snippet="Bewertung 4,7 ★ (184 Bewertungen), Durchschnittspreis 14–18 €, Hönower Str. 62, 12623 Berlin",
+                ),
+            ],
+            tools_executed=["yahoo_search"],
+        )
+
+    def fetch_page(self, url: str, *, allow_paid: bool = False) -> BrainFetchedPage:
+        self.calls.append(("fetch_page", {"url": url, "allow_paid": allow_paid}))
+        return BrainFetchedPage(
+            url=url,
+            title="Detailprofil",
+            text_content="4,7 von 5 Sternen (184 Bewertungen). Hauptgerichte 12–18 €. Adresse: Hönower Str. 62, 12623 Berlin.",
+            extractor_used="direct_http_fetch",
+        )
+
     def generate_text(
         self,
         prompt: str,
@@ -89,7 +149,10 @@ class _FakeBrain:
             )
         )
         return BrainGenerationResult(
-            text="Synthetisierte Faktenantwort.",
+            text=(
+                "- **AN LA NO** | 4,7 ★ (184) | ~15 € | Hönower Str. 62, 12623 Berlin "
+                "| [Restaurant Guru](https://restaurantguru.de/an-la-berlin)"
+            ),
             tier=BrainTier.STANDARD,
             model_used="brain-text-free",
             citations=[
@@ -142,7 +205,7 @@ class _FakeBrain:
             return (
                 schema_cls.model_validate(
                     {
-                        "missing_details_summary": "Fehlende Bewertungen, Durchschnittspreise und Adressen.",
+                        "missing_details_summary": "Fehlende Bewertungen, Durchschnittspreise, Adressen und Links.",
                         "enrichment_queries": list(self.enrichment_queries),
                     }
                 ),
@@ -208,7 +271,7 @@ class TestBrainGatewayAndFactory:
         gw = BrainResearchGateway(brain=brain, tier="standard")
 
         text_res = gw.generate_text("Prompt Text", system_instruction="Sys Text")
-        assert text_res.text == "Synthetisierte Faktenantwort."
+        assert "AN LA NO" in text_res.text
         assert "Free-Quota-Hinweis" in gw.get_warnings()
 
         struct_res = gw.generate_structured("Prompt Struct", "Sys Struct", _SampleSchema)
@@ -281,7 +344,7 @@ class TestBrainGatewayAndFactory:
 
         brain.ask = MagicMock(side_effect=BrainProviderError("Search down"))  # type: ignore[method-assign]
         res = gw.generate_grounded("Query", "Sys")
-        assert res.text == "Synthetisierte Faktenantwort."
+        assert "AN LA NO" in res.text
 
         brain.generate_structured = MagicMock(side_effect=BrainProviderError("Down"))  # type: ignore[method-assign]
         with pytest.raises(LLMProviderError, match="AI-Brain Strukturanalyse fehlgeschlagen"):
@@ -353,9 +416,11 @@ class TestSinglePassAndEnrichmentPipeline:
         assert report is not None
         struct_calls = [k for n, k in brain.calls if n == "generate_structured"]
         ask_calls = [k for n, k in brain.calls if n == "ask"]
+        search_calls = [k for n, k in brain.calls if n == "search"]
         # Fast: 1 Plan + 3 Subtopics + 1 Synthese = exakt 5 Calls, kein Enrichment!
         assert len(struct_calls) == 2
         assert len(ask_calls) == 3
+        assert len(search_calls) == 0
         assert all(c["tier"] == "fast" and c["allow_paid"] is False for c in [*struct_calls, *ask_calls])
         for call in ask_calls:
             assert "Gesamtthema:" not in call["query"]
@@ -363,13 +428,13 @@ class TestSinglePassAndEnrichmentPipeline:
             assert len(call["query"]) <= 135
         repo.close()
 
-    def test_standard_mode_runs_parallel_fact_enrichment_and_geo_smart_maps(self) -> None:
+    def test_standard_mode_runs_entity_search_wave_filters_unscrapeable_urls_and_batch_extracts(self) -> None:
         repo = SqlResearchRepository(SqliteExecutor(":memory:"))
         repo.initialize_schema()
         job = repo.create_job(
             ResearchRequest(
-                topic="Die besten Tapas Bars in Alicante",
-                focus_instructions="mit Bewertung, Durchschnittspreis und Adresse",
+                topic="Die besten vietnamesischen Restaurants Berlin Mahlsdorf",
+                focus_instructions="mit Bewertung, Durchschnittspreis, Adresse und Link",
                 depth=ResearchDepth.STANDARD,
             )
         )
@@ -377,9 +442,12 @@ class TestSinglePassAndEnrichmentPipeline:
         brain = _FakeBrain(
             subtopic_count=5,
             enrichment_queries=[
-                "El Portal Alicante Google Bewertung Preise Adresse",
-                "Nou Manolin Alicante Bewertung Durchschnittspreis Adresse",
-                "Dritte Query wird durch Standard-Limit 2 gekappt",
+                "AN LA NO Berlin Mahlsdorf Bewertung Adresse Preise",
+                "Lang Van Berlin Mahlsdorf Bewertung Adresse Preise",
+                "Tran Asia Berlin Mahlsdorf Bewertung Adresse Preise",
+                "Vietnam Quan Berlin Mahlsdorf Bewertung Adresse Preise",
+                "Miss Saigon Berlin Mahlsdorf Bewertung Adresse Preise",
+                "Sechste Query wird durch Standard-Limit 5 gekappt",
             ],
         )
         gw = BrainResearchGateway(brain=brain)
@@ -392,15 +460,32 @@ class TestSinglePassAndEnrichmentPipeline:
 
         struct_calls = [k for n, k in brain.calls if n == "generate_structured"]
         ask_calls = [k for n, k in brain.calls if n == "ask"]
-        # Standard: 1 Plan + 1 Gap-Audit + 1 Synthese = 3 structured; 5 Subtopics + 2 Enrichment = 7 asks (10 total)
+        search_calls = [k for n, k in brain.calls if n == "search"]
+        fetch_calls = [k for n, k in brain.calls if n == "fetch_page"]
+        text_calls = [k for n, k in brain.calls if n == "generate_text"]
+
+        # Standard: 1 Plan + 1 Gap-Audit + 1 Synthese = 3 structured; 5 Subtopic-Asks;
+        # 5 schnelle Einzel-Entitäts-Suchen (0 LLM-Calls); max 3 Detail-Seiten; 1 Batch-Extraktion!
         assert len(struct_calls) == 3
-        assert len(ask_calls) == 7
-        assert all(c["tier"] == "standard" and c["allow_paid"] is False for c in [*struct_calls, *ask_calls])
-        # Geo-Smart Maps aktiv bei lokalem Restaurant-/Tapas-Thema unter maps_mode='auto'
+        assert len(ask_calls) == 5
+        assert len(search_calls) == 5
+        assert len(fetch_calls) == 3
+        assert len(text_calls) == 1
+        assert all(
+            c["tier"] == "standard" and c["allow_paid"] is False
+            for c in [*struct_calls, *ask_calls, *search_calls, *text_calls]
+        )
+        # Unscrapeable URLs (yelp.de/search, google.com/maps) dürfen niemals gefetcht werden!
+        for fc in fetch_calls:
+            assert "yelp.de/search" not in fc["url"]
+            assert "google.com/maps" not in fc["url"]
+            assert "restaurantguru.de" in fc["url"]
+
+        # Geo-Smart Maps aktiv bei Subtopic-Asks unter maps_mode='auto'
         assert all(c["use_maps"] is True for c in ask_calls)
         synth_prompt = struct_calls[-1]["prompt"]
         assert "Nachrecherchierte Detailfakten & Gegenprüfung:" in synth_prompt
-        assert "El Portal Alicante" in synth_prompt
+        assert "Hönower Str. 62, 12623 Berlin" in synth_prompt
         repo.close()
 
     def test_deep_research_adds_baseline_and_enrichment_bound_to_deep_tier(self) -> None:
@@ -410,11 +495,7 @@ class TestSinglePassAndEnrichmentPipeline:
 
         brain = _FakeBrain(
             subtopic_count=7,
-            enrichment_queries=[
-                "NIST PQC ML-KEM ML-DSA Benchmarks 2026",
-                "QKD Reichweite Glasfaser Kosten 2026",
-                "Quantenkryptographie Banken Pilotprojekte Europa",
-            ],
+            enrichment_queries=[f"PQC Standard {i} Benchmark 2026" for i in range(1, 10)],
         )
         gw = BrainResearchGateway(brain=brain)
         report = ResearchOrchestrator(AppSettings(), repo, gw).execute_job(job.id, worker_id="deep-worker")
@@ -422,10 +503,21 @@ class TestSinglePassAndEnrichmentPipeline:
         assert report is not None
         struct_calls = [k for n, k in brain.calls if n == "generate_structured"]
         ask_calls = [k for n, k in brain.calls if n == "ask"]
-        # Deep: 1 Plan + 1 Gap-Audit + 1 Synthese = 3 structured; 1 Baseline + 7 Subtopics + 3 Enrichment = 11 asks (14 total!)
+        search_calls = [k for n, k in brain.calls if n == "search"]
+        fetch_calls = [k for n, k in brain.calls if n == "fetch_page"]
+        text_calls = [k for n, k in brain.calls if n == "generate_text"]
+
+        # Deep: 1 Plan + 1 Gap-Audit + 1 Synthese = 3 structured; 1 Baseline + 7 Subtopics = 8 asks;
+        # 8 Einzel-Suchen (Cap 8), max 5 Detail-Fetches, 1 Batch-Extraktion!
         assert len(struct_calls) == 3
-        assert len(ask_calls) == 11
-        assert all(c["tier"] == "deep" and c["allow_paid"] is False for c in [*struct_calls, *ask_calls])
+        assert len(ask_calls) == 8
+        assert len(search_calls) == 8
+        assert len(fetch_calls) == 5
+        assert len(text_calls) == 1
+        assert all(
+            c["tier"] == "deep" and c["allow_paid"] is False
+            for c in [*struct_calls, *ask_calls, *search_calls, *text_calls]
+        )
         # Kein lokales Thema -> maps_mode='auto' lässt use_maps=None
         assert all(c["use_maps"] is None for c in ask_calls)
         synth_prompt = struct_calls[-1]["prompt"]

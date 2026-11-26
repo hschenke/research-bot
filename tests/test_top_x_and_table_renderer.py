@@ -160,3 +160,39 @@ def test_table_sorting_tooltips_and_html_rendering() -> None:
     assert "surf-sort-arrow" in html_output
     assert "surf-tip-icon" in html_output
     assert "2.50 m" in html_output
+
+
+def test_table_preserves_clickable_inline_links_link_column_prices_and_sorts_missing_last() -> None:
+    lines = [
+        "| Restaurant | Bewertung | Ø-Preis (€) | Adresse | Link |",
+        "|---|---|---|---|---|",
+        "| [Lang Van](https://langvan.de) | k. A. | k. A. | Hönower Str. 10 | [Maps](https://maps.example.org/lv) |",
+        "| [AN LA NO](https://anlano.de) | 4,7 ★ (184) | 15 | Hönower Str. 62 | [Web](https://anlano.de) |",
+        "| [Böser Link](javascript:alert(1)) | 4,5 ★ (90) | 12–18 | Alt-Mahlsdorf 5 | https://example.org/ok |",
+    ]
+    parsed = parse_markdown_table(lines)
+    assert parsed is not None
+    df, _configs = parsed
+
+    # Link-Spalte bleibt erhalten (nur reine Quelle/Ref-Spalten werden ausgeblendet)
+    filtered = _apply_compact_column_filter(df)
+    assert "Link" in filtered.columns
+
+    # Sortierung nach Bewertung absteigend: echte Bewertungen oben, k. A. ganz unten!
+    sorted_df = _sort_dataframe(filtered, "Bewertung", "desc")
+    assert sorted_df["Restaurant"].iloc[0].startswith("[AN LA NO]")
+    assert sorted_df["Restaurant"].iloc[-1].startswith("[Lang Van]")
+
+    html_out = _build_html_table(
+        df=sorted_df,
+        url_columns={"Link"},
+        sort_col="Bewertung",
+        sort_dir="desc",
+        job_id="job_rest_1",
+    )
+    assert '<a href="https://anlano.de" target="_blank" rel="noopener noreferrer">AN LA NO</a>' in html_out
+    assert '<a href="https://maps.example.org/lv" target="_blank" rel="noopener noreferrer">Maps</a>' in html_out
+    assert '<a href="https://example.org/ok" target="_blank" rel="noopener noreferrer">🔗 Link</a>' in html_out
+    assert "javascript:" not in html_out
+    assert "15 €" in html_out
+    assert "12–18 €" in html_out

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 import urllib.parse
 from typing import Any
 
@@ -10,6 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from src.research.table_extractor import auto_generate_top_x_table
+from src.security.sanitization import sanitize_display_url
 from src.ui.table_glossary import GLOSSARY_HELP_TEXT, decorate_cell_with_tooltips
 from src.ui.table_parser import (
     clean_cell_content as _clean_cell_content,
@@ -19,6 +21,7 @@ from src.ui.table_parser import (
     is_markdown_table_row,
     parse_markdown_table_raw,
     split_markdown_by_tables,
+    visible_cell_text,
 )
 
 __all__ = [
@@ -30,48 +33,97 @@ __all__ = [
     "split_markdown_by_tables",
 ]
 
-_EXCLUDED_COLUMNS = ("quelle", "link", "url", "ref", "referenz", "webseite")
+# Nur reine Literatur-/Referenzspalten ausblenden – Link-, Maps- & Website-Spalten bleiben sichtbar!
+_EXCLUDED_COLUMNS = ("quelle", "quellen", "ref", "referenz")
 _SECONDARY_COLUMNS = ("wind", "details", "beschreibung", "kommentar")
+_INLINE_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+_PLAIN_PRICE_RE = re.compile(r"^~?\s*\d+(?:[.,]\d+)?(?:\s*[–-]\s*\d+(?:[.,]\d+)?)?$")
+_MISSING_MARKERS = frozenset({"", "-", "—", "k. a.", "k.a.", "n/a", "unbekannt"})
 
 
 def _sort_dataframe(df: pd.DataFrame, sort_col: str, sort_dir: str) -> pd.DataFrame:
-    """Sortiert das DataFrame nach der gewählten Spalte (numerisch oder textuell)."""
+    """Sortiert das DataFrame nach der gewählten Spalte (numerisch oder textuell, k. A. immer unten)."""
     if sort_col not in df.columns:
         return df
     ascending = sort_dir.lower() == "asc"
     series = df[sort_col]
     if pd.api.types.is_numeric_dtype(series):
-        return df.sort_values(by=sort_col, ascending=ascending)
+        return df.sort_values(by=sort_col, ascending=ascending, na_position="last")
+    visible = series.map(visible_cell_text)
     try:
+        cleaned = visible.where(~visible.str.strip().str.lower().isin(_MISSING_MARKERS))
         numeric_s = pd.to_numeric(
-            series.astype(str).str.extract(r"([\d\.,]+)")[0].str.replace(",", "."),
+            cleaned.astype(str).str.extract(r"([\d\.,]+)")[0].str.replace(",", "."),
             errors="coerce",
         )
-        if numeric_s.notna().sum() >= len(df) * 0.7:
+        if numeric_s.notna().sum() >= max(1, int(len(df) * 0.4)):
             df_copy = df.copy()
             df_copy["_sort_key"] = numeric_s
-            return df_copy.sort_values(by="_sort_key", ascending=ascending).drop(columns=["_sort_key"])
+            return df_copy.sort_values(
+                by="_sort_key", ascending=ascending, na_position="last"
+            ).drop(columns=["_sort_key"])
     except (ValueError, TypeError, KeyError):
-        return df.sort_values(by=sort_col, ascending=ascending)
-    return df.sort_values(by=sort_col, ascending=ascending)
+        pass
+
+    df_copy = df.copy()
+    df_copy["_sort_key"] = visible.str.lower().where(
+        ~visible.str.strip().str.lower().isin(_MISSING_MARKERS)
+    )
+    return df_copy.sort_values(
+        by="_sort_key", ascending=ascending, na_position="last"
+    ).drop(columns=["_sort_key"])
+
+
+def _render_inline_links_html(text: str) -> str:
+    """Konvertiert Markdown-Links `[Label](URL)` XSS-sicher in anklickbare HTML-Anchor-Tags."""
+    parts: list[str] = []
+    cursor = 0
+    for match in _INLINE_LINK_RE.finditer(text):
+        before = text[cursor : match.start()]
+        if before:
+            parts.append(decorate_cell_with_tooltips(html.escape(before)))
+        label = html.escape(match.group(1).strip())
+        safe_url = sanitize_display_url(match.group(2).strip())
+        if safe_url == "#":
+            parts.append(label)
+        else:
+            parts.append(
+                f'<a href="{html.escape(safe_url)}" target="_blank" rel="noopener noreferrer">{label}</a>'
+            )
+        cursor = match.end()
+    tail = text[cursor:]
+    if tail:
+        parts.append(decorate_cell_with_tooltips(html.escape(tail)))
+    return "".join(parts)
 
 
 def _format_cell_value(val: Any, col: str, is_url: bool) -> str:
-    """Formatiert einen Zellwert als HTML mit Zahlenformatierung oder Begriffserklärungs-Badge."""
+    """Formatiert einen Zellwert als sicheres HTML mit Links, Einheiten und Begriff-Tooltips."""
     val_str = "" if pd.isna(val) else str(val).strip()
     col_lower = col.lower()
-    if is_url and (val_str.startswith("http://") or val_str.startswith("https://")):
-        return f'<a href="{html.escape(val_str)}" target="_blank" rel="noopener noreferrer">🔗 Link</a>'
+
+    if _INLINE_LINK_RE.search(val_str):
+        return _render_inline_links_html(val_str)
+
+    if (is_url or val_str.startswith(("http://", "https://"))) and val_str.startswith(("http://", "https://")):
+        safe_url = sanitize_display_url(val_str)
+        if safe_url != "#":
+            return f'<a href="{html.escape(safe_url)}" target="_blank" rel="noopener noreferrer">🔗 Link</a>'
+
     if isinstance(val, (int, float)):
         if "(m)" in col_lower or "höhe" in col_lower or "meter" in col_lower:
             return f"<b>{float(val):.2f} m</b>"
         if "€" in col or "preis" in col_lower:
-            return f"{float(val):.2f} €"
+            return f"{float(val):.2f} €" if not float(val).is_integer() else f"{int(val)} €"
         if "%" in col:
             return f"{float(val):.1f} %"
         if isinstance(val, int) and col_lower == "rang":
             return f"<b>{val}</b>"
         return f"{val}"
+
+    if ("€" in col or "preis" in col_lower) and _PLAIN_PRICE_RE.match(val_str):
+        return f"{html.escape(val_str)} €"
+
     safe_text = html.escape(val_str)
     return decorate_cell_with_tooltips(safe_text)
 
@@ -146,7 +198,7 @@ def parse_markdown_table(lines: list[str]) -> tuple[pd.DataFrame, dict[str, Any]
 
 
 def _filter_compact_columns(df: pd.DataFrame, table_idx: int = 1) -> pd.DataFrame:
-    """Entfernt Quellenspalten und sekundäre Spalten für eine kompakte, scrollfreie Ansicht."""
+    """Entfernt redundante Literatur- und sekundäre Spalten, behält aber direkte Link-Spalten."""
     _ = table_idx
     clean_cols = [c for c in df.columns if c.lower() not in _EXCLUDED_COLUMNS]
     if clean_cols:
@@ -161,7 +213,7 @@ _apply_compact_column_filter = _filter_compact_columns
 def render_markdown_with_interactive_tables(
     content_markdown: str, job_id: str | None = None
 ) -> None:
-    """Rendert Markdown mit responsiver HTML-Tabelle, Kopf-Sortierung und Begriff-Tooltips."""
+    """Rendert Markdown mit responsiver HTML-Tabelle, anklickbaren Links, Sortierung und Tooltips."""
     blocks = split_markdown_by_tables(content_markdown)
     if not any(b_type == "table" for b_type, _ in blocks):
         fallback = auto_generate_top_x_table(content_markdown)

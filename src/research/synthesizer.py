@@ -121,12 +121,12 @@ def _build_synthesis_prompts(
         focus_block += (
             "\n\n🏆 TOP-X / RANKING-VORGABE – SORTIERBARE VERGLEICHSTABELLE (SEHR WICHTIG):\n"
             "Dies ist eine Top-X / Ranking-Anfrage! Erstelle im Hauptteil (`body_markdown`) als "
-            "zentrales allererstes Element eine saubere, hochgradig scannbare Vergleichstabelle mit THEMEN-SPEZIFISCHEN Spalten:\n"
+            "zentrales allererstes Element eine saubere, hochgradig scannbare Vergleichstabelle mit 5–6 THEMEN-SPEZIFISCHEN Spalten:\n"
             "- THEMEN-METRIK STATT PROSA: Definiere eigene, sortierbare Spalten mit harten Fakten "
-            "(z. B. bei Restaurants/Hotels/Cafés/Orten: `Bewertung`, `Durchschnittspreis`, `Adresse / Stadtteil`, `Küche / Besonderheit`; "
-            "bei Wellen/Surfen: `Wellenhöhe max. (m)`, `Wellentyp`, `Level`; bei Software/Tech: `Preis`, `Score`, `Stärke`).\n"
-            "- ULTRA-KOMPAKTE ZELLEN: Maximal 1–5 Wörter, Zahlen mit Einheit oder kurze Adresse pro Zelle – KEINE Fließtextsätze in Tabellenzellen!\n"
-            "- DETAIL-TEXT UNTER DER TABELLE: Ausführliche Einordnungen, vollständige Adressen und Quellenlinks folgen direkt unter der Tabelle."
+            "(z. B. bei Restaurants/Hotels/Cafés/Orten: `Name` als anklickbarer Link `[Name](URL)`, `Bewertung`, `Ø-Preis (€)`, `Adresse`, `Link`; "
+            "bei Wellen/Surfen: `Wellenhöhe max. (m)`, `Wellentyp`, `Level`; bei Software/Tech: `Name`, `Preis`, `Score`, `Stärke`, `Link`).\n"
+            "- ULTRA-KOMPAKTE ZELLEN: Maximal 1–5 Wörter, Zahlen mit Einheit oder individuelle Straßenadresse pro Zelle – KEINE Fließtextsätze!\n"
+            "- EINHEITLICHE DETAIL-STECKBRIEFE DARUNTER: Direkt unter der Tabelle EIN sauberer Abschnitt mit 2–3 kurzen Stichpunkten je Top-Eintrag (inkl. Links) – keine zerfaserte Mehrfach-Wiederholung!"
         )
 
     sys_prompt = render_prompt_template(
@@ -156,12 +156,13 @@ def _build_synthesis_prompts(
         user_prompt += (
             "\n\n🚨 STRIKTE PRIORITÄT FÜR DIESE TOP-X-ANFRAGE: "
             "Erstelle in `body_markdown` ZWINGEND als allererstes Element eine saubere, kompakte Markdown-Tabelle.\n"
-            "WICHTIGE REGELN FÜR DIE TABELLENSPALTEN & SORTIERUNG:\n"
-            "1. Metriken / Messwerte (z. B. Bewertung wie `4.7`, Durchschnittspreis in €, Wellenhöhe in m, Score) MÜSSEN als saubere, sortierbare Werte formatiert sein – KEINE Fließtextsätze in Messwert-Spalten!\n"
-            "2. Bei Orten, Restaurants, Hotels oder lokalen Tipps: Bewertungen, Durchschnittspreise und Adressen/Stadtteile ZWINGEND vollständig aus den Befunden übernehmen!\n"
-            "3. Spalten für Eignung / Level / Schwierigkeit mit sortierbaren Stufen nummerieren (z. B. `Level 1 - Einsteiger`, `Level 2 - Fortgeschrittene`, `Level 3 - Experten`), Saisonspalten natürlich nummerieren (`1 - Frühling` bis `4 - Winter`).\n"
-            "4. KEINE Quellenspalte in die Tabelle aufnehmen (Quellenlinks gehören in die Stichpunkte darunter und ins Quellenverzeichnis).\n"
-            "5. KLARES, NATÜRLICHES DEUTSCH ohne künstliche Wortbildungen."
+            "WICHTIGE REGELN FÜR DIE TABELLENSPALTEN, LINKS & SORTIERUNG:\n"
+            "1. Metriken / Messwerte MÜSSEN sauber und einheitlich formatiert sein (z. B. `4,6 ★ (173)`, `~15 €` oder `12–20 €`, niemals `k. A. ★ / 173 Bew.`).\n"
+            "2. Bei Orten, Restaurants, Hotels oder lokalen Tipps: Bewertungen, Durchschnittspreise und echte individuelle Straßenadressen ZWINGEND aus den Befunden & Nachrecherchen übernehmen – NIEMALS eine generische Suchseiten-Adresse (wie „Bereich Musterstr. 100 (Yelp)“) kopieren!\n"
+            "3. KEINE halbleeren `k. A.`-Füllzeilen: Zeige in der Haupttabelle nur solide belegte Einträge; reine Namenserwähnungen ohne Details höchstens in 1 kurzen Satz unterhalb.\n"
+            "4. ANKLICKBARE LINKS IN DER TABELLE: Verlinke den Namen direkt als `[Name](URL)` und/oder nutze eine kompakte Spalte `Link` (`[Web](URL)` / `[Maps](URL)`).\n"
+            "5. Spalten für Eignung / Level mit sortierbaren Stufen nummerieren (`Level 1 - Einsteiger` bis `Level 3 - Experten`), Saisonspalten natürlich nummerieren (`1 - Frühling` bis `4 - Winter`).\n"
+            "6. KLARES, NATÜRLICHES DEUTSCH ohne künstliche Wortbildungen."
         )
     return sys_prompt, user_prompt, fmt_preset.omit_wrapper_sections
 

@@ -9,11 +9,13 @@ import pandas as pd
 
 _SEPARATOR_CELL_PATTERN = re.compile(r"^:?-+:?$")
 _MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
+_PURE_MARKDOWN_LINK_PATTERN = re.compile(r"^\s*\[([^\]]+)\]\((https?://[^\s)]+)\)\s*$")
 _PLAIN_URL_PATTERN = re.compile(r"^https?://[^\s]+$")
 _NUMERIC_STRIP_PATTERN = re.compile(
-    r"\s*(?:m|km|€|\$|%|pts|punkte|sterne|min|h|std)$",
+    r"\s*(?:m|km|€|\$|%|pts|punkte|sterne|★|min|h|std)$",
     re.IGNORECASE,
 )
+_LINK_COLUMN_HINTS = ("link", "url", "web", "maps", "website", "webseite")
 
 
 def is_markdown_table_row(line: str) -> bool:
@@ -31,19 +33,33 @@ def is_markdown_separator_row(line: str) -> bool:
     return len(cells) >= 1 and all(bool(_SEPARATOR_CELL_PATTERN.match(c)) for c in cells if c)
 
 
+def strip_markdown_emphasis(text: str) -> str:
+    """Entfernt Fett-/Kursiv- und Inline-Code-Marker ohne Links zu zerstören."""
+    cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+    cleaned = re.sub(r"\*([^*]+)\*", r"\1", cleaned)
+    return cleaned.replace("`", "").strip()
+
+
+def visible_cell_text(cell: str) -> str:
+    """Liefert den sichtbaren Text einer Zelle (ersetzt `[Label](URL)` durch `Label`) für Sortierung."""
+    plain = _MARKDOWN_LINK_PATTERN.sub(r"\1", str(cell or ""))
+    return strip_markdown_emphasis(plain)
+
+
 def clean_cell_content(cell: str) -> tuple[str, str | None]:
-    """Bereinigt Markdown-Formatierungen in einer Zelle und extrahiert Hyperlinks."""
+    """Bereinigt Markdown-Formatierungen in einer Zelle und extrahiert reine Hyperlink-Zellen."""
     s = cell.strip()
-    link_match = _MARKDOWN_LINK_PATTERN.search(s)
-    if link_match:
-        return link_match.group(2), link_match.group(1)
+    pure_match = _PURE_MARKDOWN_LINK_PATTERN.match(s)
+    if pure_match:
+        return pure_match.group(2), pure_match.group(1)
     if _PLAIN_URL_PATTERN.match(s):
         return s, "URL"
+    return strip_markdown_emphasis(s), None
 
-    cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
-    cleaned = re.sub(r"\*([^*]+)\*", r"\1", cleaned)
-    cleaned = cleaned.replace("`", "")
-    return cleaned, None
+
+def _is_dedicated_link_column(col_name: str) -> bool:
+    low = col_name.strip().lower()
+    return any(hint in low for hint in _LINK_COLUMN_HINTS)
 
 
 def deduplicate_headers(raw_headers: list[str]) -> list[str]:
@@ -64,6 +80,8 @@ def deduplicate_headers(raw_headers: list[str]) -> list[str]:
 
 def try_convert_numeric_series(series: pd.Series) -> pd.Series | None:
     """Versucht, eine Spalte in numerische Werte (Int/Float) für korrektes Sortieren zu konvertieren."""
+    if series.astype(str).str.contains(r"https?://", regex=True).any():
+        return None
     try:
         return pd.to_numeric(series, errors="raise")
     except (ValueError, TypeError):
@@ -102,10 +120,17 @@ def parse_markdown_table_raw(lines: list[str]) -> tuple[pd.DataFrame, set[str]] 
         cleaned_row: list[str] = []
         for idx, cell in enumerate(cells):
             col_name = clean_headers[idx]
-            cleaned_val, link_label = clean_cell_content(cell)
-            if link_label is not None:
+            pure_match = _PURE_MARKDOWN_LINK_PATTERN.match(cell)
+            if pure_match:
+                label, url = pure_match.group(1).strip(), pure_match.group(2).strip()
+                if _is_dedicated_link_column(col_name):
+                    url_columns.add(col_name)
+                cleaned_row.append(f"[{strip_markdown_emphasis(label)}]({url})")
+            elif _PLAIN_URL_PATTERN.match(cell):
                 url_columns.add(col_name)
-            cleaned_row.append(cleaned_val)
+                cleaned_row.append(cell)
+            else:
+                cleaned_row.append(strip_markdown_emphasis(cell))
         rows.append(cleaned_row)
 
     if not rows:

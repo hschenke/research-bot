@@ -29,9 +29,9 @@ Aufgebaut auf einer kostenlosen, wartungsfreien Cloud-Architektur (**AI-Brain + 
 │     • Phase 1: Schlanker Recherche-Plan (Fast 3 · Std 5 · Deep 7)    │
 │     • Phase 2 (Deep): 1× Deep-Voranalyse (Primärdaten & Benchmarks)  │
 │     • Phase 3: Parallele Web-Recherche + Geo-Smart Maps je Teilthema │
-│     • Phase 4 (Std/Deep): 1× Globaler Gap-Audit + 2–3 Detail-Abfragen│
-│       parallel (Bewertungen, Durchschnittspreise, Adressen, Metriken)│
-│     • Phase 5: Detailreiche Synthese & sortierbare Top-X-Tabelle     │
+│     • Phase 4 (Std/Deep): 1× Entity-Gap-Audit + 5–8 parallele Detail-│
+│       Suchen + selektiver Seitenabruf + 1× Batch-Faktenextraktion    │
+│     • Phase 5: Saubere Vergleichstabelle (mit Links) & Steckbriefe   │
 │     • Phase 6: Responsive HTML-E-Mail mit signiertem Direkt-Link     │
 └──────────────────────────────────────────────────────────────────────┘
 ```

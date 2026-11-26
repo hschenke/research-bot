@@ -234,6 +234,12 @@ _STATIC_APP_CSS = """
       overflow: visible;
       vertical-align: middle;
   }
+  .surf-tbl td a {
+      color: #2563eb;
+      text-decoration: none;
+      font-weight: 500;
+  }
+  .surf-tbl td a:hover { text-decoration: underline; }
   .surf-tbl tbody tr:last-child td { border-bottom: none; }
   .surf-tbl tbody tr:nth-child(even) { background-color: rgba(128, 128, 128, 0.02); }
   .surf-tbl tbody tr:hover { background-color: rgba(37, 99, 235, 0.05); }

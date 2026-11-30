@@ -42,7 +42,7 @@ Aufgebaut auf einer kostenlosen, wartungsfreien Cloud-Architektur (**AI-Brain + 
 
 ## 🛡️ Clean Code & Security Highlights
 
-- **100 % AI-Brain & 1:1 Modus-Verschmelzung (`AI_BRAIN_KEY`)**: Die Recherche-Modi `⚡ Fast`, `🔎 Standard` und `🧠 Deep` steuern das AI-Brain-Tier direkt 1:1. Maps Grounding (`Auto (Geo-Smart)` / `Always` / `Off`) und Free/Paid-Budget (`allow_paid`, 0 % Free-Only Default) werden unter `🎛️ Rules → 🧠 AI-Brain Optionen` synchronisiert.
+- **100 % AI-Brain & 1:1 Modus-Verschmelzung (`AI_BRAIN_KEY`)**: Die Recherche-Modi `⚡ Fast`, `🔎 Standard` und `🧠 Deep` steuern das AI-Brain-Tier direkt 1:1. Maps Grounding läuft stets im `Auto (Geo-Smart)`-Modus; Paid-Modelle (`allow_paid`, 0 % Free-Only Default) werden bequem pro Lauf direkt im `🚀 Neu`-Tab ein- oder ausgeschaltet.
 - **Zero SQL Duplication**: Einheitliches `SqlResearchRepository` über `SqlExecutor` für SQLite (WAL) und Turso Cloud (HTTPS Hrana v2) mit 100 % parametrisierten Queries (`?`).
 - **Default-Deny Auth & Brute-Force-Schutz**: Bei gesetztem `APP_PASSWORD` schützt eine Rate-Limited Login-Schranke die App (30-Tage-Session-Cookie); E-Mails enthalten signierte **Read-Only HMAC-Tokens**.
 - **Safe Rendering & Secret Hygiene**: Alle Secrets tragen `repr=False`; URLs, Markdown-Links und HTML-E-Mails werden strikt bereinigt.
@@ -66,7 +66,7 @@ research-bot/
 │   ├── research/                  # BrainResearchGateway, Planner, Investigator, FactEnricher, Synthesizer, Orchestrator
 │   ├── worker/                    # GitHubActionsDispatcher, LocalBackgroundRunner & CLI-Worker
 │   ├── notifications/             # Responsiver HTML-Mail-Renderer & Resend/SMTP-Versand
-│   └── ui/                        # Schlanke Streamlit-Views inkl. AI-Brain Optionen & Rules-Editor
+│   └── ui/                        # Schlanke Streamlit-Views inkl. Pro-Lauf Paid-Option & Rules-Editor
 ├── tests/                         # Fokussierte Unit- & Integrationstests
 └── streamlit_app.py               # Root-Entrypoint für Streamlit Cloud
 ```

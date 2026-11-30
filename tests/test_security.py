@@ -62,6 +62,13 @@ class TestSanitizationAndValidation:
         )
         assert req.topic == "Quantencomputing Fortschritte 2026"
         assert req.depth == ResearchDepth.DEEP
+        assert req.allow_paid is False
+
+        paid_req = validate_research_request(
+            topic="Marktanalyse Halbleiter 2026",
+            allow_paid=True,
+        )
+        assert paid_req.allow_paid is True
 
         with pytest.raises(InputValidationError):
             validate_research_request(topic="Gültiges Thema", language="invalid")

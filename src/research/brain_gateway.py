@@ -18,7 +18,6 @@ from src.research.brain_client import (
     convert_brain_citations,
     is_ai_brain_configured,
     normalize_brain_tier,
-    resolve_brain_call_options,
 )
 
 logger = logging.getLogger(__name__)
@@ -56,6 +55,7 @@ def create_research_gateway(
     *,
     brain: Any | None = None,
     tier: str = "standard",
+    allow_paid: bool = False,
     cancel_check: Callable[[], None] | None = None,
     on_action: Callable[[str], None] | None = None,
     language: str = "de",
@@ -69,6 +69,7 @@ def create_research_gateway(
         return BrainResearchGateway(
             brain=brain,
             tier=tier,
+            allow_paid=allow_paid,
             cancel_check=cancel_check,
             on_action=on_action,
             language=language,
@@ -80,30 +81,30 @@ def create_research_gateway(
 
 
 class BrainResearchGateway:
-    """Erfüllt `ResearchLLMGateway` ausschließlich über `ai_brain` mit 1:1 Tier-Bindung."""
+    """Erfüllt `ResearchLLMGateway` über `ai_brain` mit 1:1 Tier-Bindung, Pro-Lauf-Budget & Auto-Maps."""
 
     def __init__(
         self,
         *,
         brain: Any | None = None,
         tier: str = "standard",
+        allow_paid: bool = False,
         cancel_check: Callable[[], None] | None = None,
         on_action: Callable[[str], None] | None = None,
         language: str = "de",
         owns_brain: bool | None = None,
         shared_warnings: list[str] | None = None,
         shared_lock: threading.Lock | None = None,
-        cached_call_options: tuple[str, bool, bool | None] | None = None,
     ) -> None:
         self._brain = brain if brain is not None else connect_ai_brain(caller=BRAIN_CALLER_NAME)
         self._owns_brain = (brain is None) if owns_brain is None else owns_brain
         self._tier = normalize_brain_tier(tier)
+        self._allow_paid = bool(allow_paid)
         self._cancel_check = cancel_check
         self._on_action = on_action
         self._language = language
         self._warnings: list[str] = shared_warnings if shared_warnings is not None else []
         self._lock = shared_lock if shared_lock is not None else threading.Lock()
-        self._cached_call_options = cached_call_options
 
     @property
     def brain(self) -> Any:
@@ -113,6 +114,10 @@ class BrainResearchGateway:
     def tier(self) -> str:
         return self._tier
 
+    @property
+    def allow_paid(self) -> bool:
+        return self._allow_paid
+
     def for_job(
         self,
         *,
@@ -120,20 +125,21 @@ class BrainResearchGateway:
         on_action: Callable[[str], None] | None = None,
         language: str | None = None,
         tier: str | None = None,
+        allow_paid: bool | None = None,
     ) -> BrainResearchGateway:
-        """Erzeugt eine leichtgewichtige Job-Sicht mit geteilter Brain-Verbindung und 1:1 Tier."""
+        """Erzeugt eine leichtgewichtige Job-Sicht mit geteilter Brain-Verbindung, 1:1 Tier & Pro-Lauf-Budget."""
         eff_tier = self._tier if tier is None else normalize_brain_tier(tier)
-        reuse_cache = self._cached_call_options if eff_tier == self._tier else None
+        eff_paid = self._allow_paid if allow_paid is None else bool(allow_paid)
         return BrainResearchGateway(
             brain=self._brain,
             tier=eff_tier,
+            allow_paid=eff_paid,
             cancel_check=cancel_check or self._cancel_check,
             on_action=on_action if on_action is not None else self._on_action,
             language=language or self._language,
             owns_brain=False,
             shared_warnings=self._warnings,
             shared_lock=self._lock,
-            cached_call_options=reuse_cache,
         )
 
     def with_action_callback(self, on_action: Callable[[str], None]) -> BrainResearchGateway:
@@ -147,13 +153,6 @@ class BrainResearchGateway:
     def _check_cancelled(self) -> None:
         if self._cancel_check is not None:
             self._cancel_check()
-
-    def _get_call_options(self) -> tuple[str, bool, bool | None]:
-        """Cached Policy-Auflösung (`allow_paid`, `maps_mode`) einmalig pro Job-Lauf."""
-        with self._lock:
-            if self._cached_call_options is None:
-                self._cached_call_options = resolve_brain_call_options(self._brain, self._tier)
-            return self._cached_call_options
 
     def _record_warnings(self, warnings: Sequence[str]) -> None:
         if not warnings:
@@ -176,14 +175,13 @@ class BrainResearchGateway:
     ) -> GroundedGeneration:
         """Führt eine reine Textgenerierung über `brain.generate_text(...)` aus."""
         self._check_cancelled()
-        eff_tier, eff_paid, _ = self._get_call_options()
-        self._emit_action(f"🧠 AI-Brain Synthese ({eff_tier})...")
+        self._emit_action(f"🧠 AI-Brain Synthese ({self._tier})...")
         try:
             res = self._brain.generate_text(
                 prompt,
-                tier=eff_tier,
+                tier=self._tier,
                 system_instruction=system_instruction,
-                allow_paid=eff_paid,
+                allow_paid=self._allow_paid,
                 on_action=self._on_action,
             )
         except JobCancelledError:
@@ -205,15 +203,14 @@ class BrainResearchGateway:
     ) -> ModelT:
         """Führt eine strukturierte Schema-Abfrage über `brain.generate_structured(...)` aus."""
         self._check_cancelled()
-        eff_tier, eff_paid, _ = self._get_call_options()
-        self._emit_action(f"🧠 AI-Brain Strukturanalyse ({eff_tier})...")
+        self._emit_action(f"🧠 AI-Brain Strukturanalyse ({self._tier})...")
         try:
             parsed, _model_used = self._brain.generate_structured(
                 prompt,
                 schema_cls,
-                tier=eff_tier,
+                tier=self._tier,
                 system_instruction=system_instruction,
-                allow_paid=eff_paid,
+                allow_paid=self._allow_paid,
             )
             return parsed
         except JobCancelledError:
@@ -228,23 +225,20 @@ class BrainResearchGateway:
         *,
         prefer_maps: bool = False,
     ) -> GroundedGeneration:
-        """Führt eine web-gestützte Anfrage via `brain.ask(...)` mit Geo-Smart Maps & Fallback aus."""
+        """Führt eine web-gestützte Anfrage via `brain.ask(...)` mit permanentem Auto-Maps-Grounding aus."""
         self._check_cancelled()
-        eff_tier, eff_paid, eff_maps = self._get_call_options()
-        # Respektiert explizites `maps_mode="off"` (`False`) und `"always"` (`True`);
-        # bei `"auto"` (`None`) aktiviert `prefer_maps=True` Google Maps für Orts-/Gastro-/Hotel-Anfragen.
-        resolved_maps = True if (eff_maps is None and prefer_maps) else eff_maps
-
-        self._emit_action(f"🧠 AI-Brain Web-Recherche ({eff_tier})...")
+        self._emit_action(f"🧠 AI-Brain Web-Recherche ({self._tier})...")
         ask_kwargs: dict[str, Any] = {
-            "tier": eff_tier,
+            "tier": self._tier,
             "language": self._language,
             "system_instruction": system_instruction,
-            "allow_paid": eff_paid,
+            "allow_paid": self._allow_paid,
             "on_action": self._on_action,
         }
-        if resolved_maps is not None:
-            ask_kwargs["use_maps"] = resolved_maps
+        # Maps Grounding läuft immer im Auto-Modus (Geo-Smart):
+        # Lokaler Orts-/Gastro-/Hotelbezug aktiviert `use_maps=True`, sonst Auto-Erkennung im AI-Brain (`None`).
+        if prefer_maps:
+            ask_kwargs["use_maps"] = True
 
         try:
             res = self._brain.ask(prompt, **ask_kwargs)
@@ -269,19 +263,17 @@ class BrainResearchGateway:
         max_results: int = 6,
         prefer_maps: bool = False,
     ) -> list[SourceCitation]:
-        """Führt eine schnelle, reine Websuche (0 LLM-Calls) über `brain.search(...)` aus."""
+        """Führt eine schnelle, reine Websuche (0 LLM-Calls) über `brain.search(...)` im Auto-Maps-Modus aus."""
         self._check_cancelled()
-        eff_tier, eff_paid, eff_maps = self._get_call_options()
-        resolved_maps = True if (eff_maps is None and prefer_maps) else eff_maps
         search_kwargs: dict[str, Any] = {
-            "tier": eff_tier,
+            "tier": self._tier,
             "language": self._language,
             "max_results": max(1, min(int(max_results), 12)),
-            "allow_paid": eff_paid,
+            "allow_paid": self._allow_paid,
             "on_action": self._on_action,
         }
-        if resolved_maps is not None:
-            search_kwargs["use_maps"] = resolved_maps
+        if prefer_maps:
+            search_kwargs["use_maps"] = True
         try:
             res = self._brain.search(query, **search_kwargs)
         except JobCancelledError:
@@ -294,9 +286,8 @@ class BrainResearchGateway:
     def fetch_page_text(self, url: str, *, max_chars: int = 2600) -> tuple[str, str] | None:
         """Lädt bereinigten Volltext einer Detailseite über `brain.fetch_page(...)` (SSRF-geschützt)."""
         self._check_cancelled()
-        _eff_tier, eff_paid, _ = self._get_call_options()
         try:
-            page = self._brain.fetch_page(url, allow_paid=eff_paid)
+            page = self._brain.fetch_page(url, allow_paid=self._allow_paid)
         except JobCancelledError:
             raise
         except Exception as exc:

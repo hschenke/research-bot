@@ -266,8 +266,16 @@ class _FakeBrain:
 
 
 class TestBrainGatewayAndFactory:
-    def test_direct_tier_binding_geo_smart_maps_and_citation_sanitization(self) -> None:
-        brain = _FakeBrain()
+    def test_direct_tier_binding_auto_maps_and_citation_sanitization(self) -> None:
+        # Selbst bei abweichender Alt-Policy in Turso greift immer Free-Only-Default + Auto-Maps
+        brain = _FakeBrain(
+            policy=AppBrainPolicy(
+                llm_tier=BrainTier.DEEP,
+                search_tier=BrainTier.DEEP,
+                maps_mode="off",
+                allow_paid=True,
+            )
+        )
         gw = BrainResearchGateway(brain=brain, tier="standard")
 
         text_res = gw.generate_text("Prompt Text", system_instruction="Sys Text")
@@ -283,9 +291,8 @@ class TestBrainGatewayAndFactory:
         grounded_local = gw.generate_grounded("Tapas Bars Alicante Adresse", "Sys Ask", prefer_maps=True)
         assert grounded_local.text
 
-        # Policy darf nur einmal pro Gateway-Instanz geladen werden (Caching)
-        policy_calls = [n for n, _ in brain.calls if n == "get_app_policy"]
-        assert len(policy_calls) == 1
+        # Keine globale AppBrainPolicy-Abfrage mehr (Tier, allow_paid & Auto-Maps laufen pro Job)
+        assert [n for n, _ in brain.calls if n == "get_app_policy"] == []
 
         text_call = [k for n, k in brain.calls if n == "generate_text"][0]
         struct_call = [k for n, k in brain.calls if n == "generate_structured"][0]
@@ -296,55 +303,63 @@ class TestBrainGatewayAndFactory:
         assert struct_call["tier"] == "standard"
         assert struct_call["allow_paid"] is False
         assert ask_calls[0]["tier"] == "standard"
+        assert ask_calls[0]["allow_paid"] is False
         assert ask_calls[0]["use_maps"] is None
-        # Geo-Smart: maps_mode='auto' + prefer_maps=True -> use_maps=True
+        # Auto (Geo-Smart): prefer_maps=True aktiviert use_maps=True trotz Alt-Policy maps_mode='off'
         assert ask_calls[1]["use_maps"] is True
 
-    def test_maps_off_and_always_override_geo_smart_and_respect_paid_policy(self) -> None:
-        brain_off = _FakeBrain(
-            policy=AppBrainPolicy(
-                llm_tier=BrainTier.DEEP,
-                search_tier=BrainTier.STANDARD,
-                maps_mode="off",
-                allow_paid=False,
-            )
-        )
-        gw_fast = BrainResearchGateway(brain=brain_off, tier="Fast")
-        gw_fast.generate_grounded("Tapas Bars Alicante", "Sys", prefer_maps=True)
-
-        ask_off = [k for n, k in brain_off.calls if n == "ask"][0]
-        assert ask_off["tier"] == "fast"
-        assert ask_off["allow_paid"] is False
-        # Explizites maps_mode='off' darf NIEMALS durch prefer_maps=True ausgehebelt werden
-        assert ask_off["use_maps"] is False
-
-        brain_paid = _FakeBrain(
+    def test_per_job_allow_paid_isolation_and_permanent_auto_maps(self) -> None:
+        brain = _FakeBrain(
             policy=AppBrainPolicy(
                 llm_tier=BrainTier.FAST,
                 search_tier=BrainTier.FAST,
                 maps_mode="always",
-                allow_paid=True,
+                allow_paid=False,
             )
         )
-        gw_deep = BrainResearchGateway(brain=brain_paid, tier="deep")
-        gw_deep.generate_grounded("Quantenkryptographie", "Sys", prefer_maps=False)
-        ask_paid = [k for n, k in brain_paid.calls if n == "ask"][0]
-        assert ask_paid["tier"] == "deep"
-        assert ask_paid["allow_paid"] is True
-        assert ask_paid["use_maps"] is True
+        base_gw = BrainResearchGateway(brain=brain, tier="Fast", allow_paid=False)
+        paid_gw = base_gw.for_job(tier="deep", allow_paid=True)
 
-    def test_policy_error_fails_closed_to_free_and_ask_falls_back_to_generate_text(self) -> None:
+        base_gw.generate_grounded("Tapas Bars Alicante", "Sys", prefer_maps=True)
+        paid_gw.generate_grounded("Quantenkryptographie", "Sys", prefer_maps=False)
+        paid_gw.search_web("Quantenkryptographie Benchmark", prefer_maps=False)
+        paid_gw.search_web("AN LA NO Berlin Adresse", prefer_maps=True)
+        paid_gw.fetch_page_text("https://restaurantguru.de/an-la-berlin")
+
+        assert base_gw.tier == "fast"
+        assert base_gw.allow_paid is False
+        assert paid_gw.tier == "deep"
+        assert paid_gw.allow_paid is True
+        assert [n for n, _ in brain.calls if n == "get_app_policy"] == []
+
+        ask_calls = [k for n, k in brain.calls if n == "ask"]
+        assert ask_calls[0]["tier"] == "fast"
+        assert ask_calls[0]["allow_paid"] is False
+        assert ask_calls[0]["use_maps"] is True
+
+        assert ask_calls[1]["tier"] == "deep"
+        assert ask_calls[1]["allow_paid"] is True
+        # Maps Grounding bleibt strikt im Auto-Modus (kein 'always'-Override bei Nicht-Geo-Themen)
+        assert ask_calls[1]["use_maps"] is None
+
+        search_calls = [k for n, k in brain.calls if n == "search"]
+        assert search_calls[0]["allow_paid"] is True
+        assert search_calls[0]["use_maps"] is None
+        assert search_calls[1]["allow_paid"] is True
+        assert search_calls[1]["use_maps"] is True
+
+        fetch_calls = [k for n, k in brain.calls if n == "fetch_page"]
+        assert fetch_calls[0]["allow_paid"] is True
+
+    def test_ask_falls_back_to_generate_text_preserving_allow_paid_and_structured_raises(self) -> None:
         brain = _FakeBrain()
-        brain.get_app_policy = MagicMock(side_effect=RuntimeError("Turso timeout"))  # type: ignore[method-assign]
-        gw = BrainResearchGateway(brain=brain, tier="fast")
-        gw.generate_text("Prompt", "Sys")
-        text_call = [k for n, k in brain.calls if n == "generate_text"][0]
-        assert text_call["tier"] == "fast"
-        assert text_call["allow_paid"] is False
-
+        gw = BrainResearchGateway(brain=brain, tier="fast", allow_paid=True)
         brain.ask = MagicMock(side_effect=BrainProviderError("Search down"))  # type: ignore[method-assign]
         res = gw.generate_grounded("Query", "Sys")
         assert "AN LA NO" in res.text
+        text_call = [k for n, k in brain.calls if n == "generate_text"][0]
+        assert text_call["tier"] == "fast"
+        assert text_call["allow_paid"] is True
 
         brain.generate_structured = MagicMock(side_effect=BrainProviderError("Down"))  # type: ignore[method-assign]
         with pytest.raises(LLMProviderError, match="AI-Brain Strukturanalyse fehlgeschlagen"):
@@ -361,9 +376,10 @@ class TestBrainGatewayAndFactory:
             patch("src.research.brain_gateway.is_ai_brain_configured", return_value=True),
             patch("src.research.brain_gateway.connect_ai_brain", return_value=fake_brain),
         ):
-            gw = create_research_gateway(tier="deep")
+            gw = create_research_gateway(tier="deep", allow_paid=True)
             assert isinstance(gw, BrainResearchGateway)
             assert gw.tier == "deep"
+            assert gw.allow_paid is True
             gw.close()
             assert fake_brain.closed is True
 
@@ -537,12 +553,55 @@ class TestSinglePassAndEnrichmentPipeline:
         assert "Nachrecherchierte Detailfakten & Gegenprüfung:" in synth_prompt
         repo.close()
 
+    def test_per_run_allow_paid_propagates_across_full_pipeline_and_isolates_runs(self) -> None:
+        repo = SqlResearchRepository(SqliteExecutor(":memory:"))
+        repo.initialize_schema()
+
+        free_job = repo.create_job(
+            ResearchRequest(topic="Festkörperbatterien 2026", depth=ResearchDepth.FAST, allow_paid=False)
+        )
+        paid_job = repo.create_job(
+            ResearchRequest(
+                topic="Beste Tapas Bars Alicante",
+                focus_instructions="mit Bewertung, Preis und Adresse",
+                depth=ResearchDepth.STANDARD,
+                allow_paid=True,
+            )
+        )
+
+        brain = _FakeBrain(
+            subtopic_count=2,
+            enrichment_queries=["El Portal Alicante Bewertung Adresse Preise"],
+        )
+        shared_gw = BrainResearchGateway(brain=brain)
+        orchestrator = ResearchOrchestrator(AppSettings(), repo, shared_gw)
+
+        report_free = orchestrator.execute_job(free_job.id, worker_id="batch-worker")
+        assert report_free is not None
+        free_calls = list(brain.calls)
+        assert free_calls
+        assert all(k["allow_paid"] is False for _, k in free_calls if "allow_paid" in k)
+
+        brain.calls.clear()
+        report_paid = orchestrator.execute_job(paid_job.id, worker_id="batch-worker")
+        assert report_paid is not None
+        paid_calls = list(brain.calls)
+        assert any(n == "search" for n, _ in paid_calls)
+        assert any(n == "fetch_page" for n, _ in paid_calls)
+        assert any(n == "generate_text" for n, _ in paid_calls)
+        assert all(k["allow_paid"] is True for _, k in paid_calls if "allow_paid" in k)
+        # Auto Maps greift automatisch für das lokale Thema im Paid-Lauf
+        assert all(k["use_maps"] is True for n, k in paid_calls if n in {"ask", "search"})
+        repo.close()
+
     def test_cli_worker_executes_pure_ai_brain_and_fails_without_key(self, tmp_path: Path) -> None:
         db_file = tmp_path / "worker_brain.db"
         settings = AppSettings(sqlite_path=str(db_file))
         repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
         repo.initialize_schema()
-        job = repo.create_job(ResearchRequest(topic="CLI Worker Brain Test", depth=ResearchDepth.FAST))
+        job = repo.create_job(
+            ResearchRequest(topic="CLI Worker Brain Test", depth=ResearchDepth.FAST, allow_paid=True)
+        )
         repo.close()
 
         with (
@@ -560,30 +619,24 @@ class TestSinglePassAndEnrichmentPipeline:
         ):
             assert run_worker_cli(["--job-id", job.id]) == 0
             assert fake_brain.closed is True
+            assert all(k["allow_paid"] is True for _, k in fake_brain.calls if "allow_paid" in k)
 
         verify_repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
         finished = verify_repo.get_job(job.id)
         assert finished is not None
         assert finished.status == JobStatus.COMPLETED
+        assert finished.allow_paid is True
         verify_repo.close()
 
 
 class TestAiBrainUiOptionsAndCleanup:
-    def test_rules_tab_renders_lean_ai_brain_options_without_tier_dropdowns_and_saves_policy(
+    def test_rules_tab_dissolves_ai_brain_options_and_keeps_only_domain_rule_tabs(
         self, tmp_path: Path
     ) -> None:
-        db_file = tmp_path / "ui_brain_opts.db"
+        db_file = tmp_path / "ui_rules_clean.db"
         settings = AppSettings(sqlite_path=str(db_file), app_password="")
         repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
         repo.initialize_schema()
-        fake_brain = _FakeBrain(
-            policy=AppBrainPolicy(
-                llm_tier=BrainTier.DEEP,
-                search_tier=BrainTier.STANDARD,
-                maps_mode="auto",
-                allow_paid=False,
-            )
-        )
 
         def _entry() -> None:
             from src.ui.app import run_streamlit_app as _run
@@ -593,48 +646,29 @@ class TestAiBrainUiOptionsAndCleanup:
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr("src.ui.app.load_app_settings", lambda: settings)
             mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: True)
-            mp.setattr("src.ui.views.ai_brain_options_editor.is_ai_brain_configured", lambda: True)
-            mp.setattr("src.ui.views.ai_brain_options_editor.connect_ai_brain", lambda caller="Research-Bot": fake_brain)
             mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
 
             at = AppTest.from_function(_entry).run()
             assert not at.exception
             assert not any("Routing" in b.label for b in at.button)
 
-            submit_btn = [b for b in at.button if "Recherche starten" in b.label][0]
-            assert submit_btn.disabled is False
-
             at.button(key="sidebar_nav_rules").click().run()
             assert not at.exception
-            captions = " ".join(c.value for c in at.main.caption)
-            assert "🟢 **Online**" in captions
-            assert "Budget: **Free**" in captions
 
-            # Standard AI-Tier & Standard Websearch-Tier sind vollständig entfernt!
+            tab_labels = [t.label for t in at.tabs]
+            assert "🧠 AI-Brain Optionen" not in tab_labels
+            for expected in ("✂️ Style & Formats", "✍️ Prompts", "📊 Depth Profiles", "⚙️ Limits & Defaults", "📄 Raw YAML"):
+                assert expected in tab_labels
+
             sb_keys = [getattr(sb, "key", None) for sb in at.selectbox]
-            assert "ai_brain_llm_tier" not in sb_keys
-            assert "ai_brain_search_tier" not in sb_keys
-            assert "ai_brain_maps_mode" in sb_keys
-
-            at.selectbox(key="ai_brain_maps_mode").set_value("always")
-            at.checkbox(key="ai_brain_allow_paid").set_value(True)
-
-            save_btn = [b for b in at.button if "AI-Brain Optionen speichern" in b.label][0]
-            save_btn.click().run()
-            assert not at.exception
-
-            assert fake_brain.saved_policies == [
-                AppBrainPolicy(
-                    llm_tier=BrainTier.DEEP,
-                    search_tier=BrainTier.STANDARD,
-                    maps_mode="always",
-                    allow_paid=True,
-                )
-            ]
+            cb_keys = [getattr(cb, "key", None) for cb in at.checkbox]
+            assert "ai_brain_maps_mode" not in sb_keys
+            assert "ai_brain_allow_paid" not in cb_keys
+            assert not any("AI-Brain Optionen" in b.label for b in at.button)
 
         repo.close()
 
-    def test_rules_tab_offline_and_readonly_disable_controls(self, tmp_path: Path) -> None:
+    def test_new_research_tab_paid_checkbox_offline_and_readonly_behavior(self, tmp_path: Path) -> None:
         db_file = tmp_path / "ui_brain_offline.db"
         settings = AppSettings(sqlite_path=str(db_file), app_password="")
         repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
@@ -648,38 +682,31 @@ class TestAiBrainUiOptionsAndCleanup:
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr("src.ui.app.load_app_settings", lambda: settings)
             mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: False)
-            mp.setattr("src.ui.views.ai_brain_options_editor.is_ai_brain_configured", lambda: False)
             mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
 
             at_off = AppTest.from_function(_entry).run()
+            assert not at_off.exception
+            paid_cb = at_off.checkbox(key="new_research_allow_paid")
+            assert paid_cb.value is False
+            assert paid_cb.disabled is True
             submit_btn = [b for b in at_off.button if "Recherche starten" in b.label][0]
             assert submit_btn.disabled is True
 
-            at_off.button(key="sidebar_nav_rules").click().run()
-            assert not at_off.exception
-            captions = " ".join(c.value for c in at_off.main.caption)
-            assert "🔴 **Offline**" in captions
-            assert at_off.selectbox(key="ai_brain_maps_mode").disabled is True
-            assert at_off.checkbox(key="ai_brain_allow_paid").disabled is True
-
-        fake_brain = _FakeBrain()
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr("src.ui.app.load_app_settings", lambda: settings)
             mp.setattr("src.ui.app.determine_session_role", lambda _s: AuthRole.READONLY)
             mp.setattr("src.ui.app.check_login_gate", lambda _s, _r: True)
-            mp.setattr("src.ui.views.ai_brain_options_editor.is_ai_brain_configured", lambda: True)
-            mp.setattr("src.ui.views.ai_brain_options_editor.connect_ai_brain", lambda caller="Research-Bot": fake_brain)
             mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
 
             at_ro = AppTest.from_function(_entry).run()
-            at_ro.button(key="sidebar_nav_rules").click().run()
             assert not at_ro.exception
-            assert at_ro.selectbox(key="ai_brain_maps_mode").disabled is True
-            assert at_ro.checkbox(key="ai_brain_allow_paid").disabled is True
+            assert "new_research_allow_paid" not in [getattr(cb, "key", None) for cb in at_ro.checkbox]
 
         repo.close()
 
-    def test_new_research_fuses_mode_with_ai_brain_tier_and_hides_legacy_badges(self, tmp_path: Path) -> None:
+    def test_new_research_fuses_mode_persists_per_run_paid_choice_and_hides_legacy_badges(
+        self, tmp_path: Path
+    ) -> None:
         db_file = tmp_path / "ui_job_mode.db"
         settings = AppSettings(sqlite_path=str(db_file), app_password="")
         repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
@@ -699,9 +726,12 @@ class TestAiBrainUiOptionsAndCleanup:
             at = AppTest.from_function(_entry).run()
             assert not at.exception
 
-            # Kein separates AI-Brain-Tier-Dropdown mehr im Neu-Formular!
+            # Kein separates AI-Brain-Tier-Dropdown mehr im Neu-Formular, Paid-Checkbox standardmäßig AUS
             sb_keys = [getattr(sb, "key", None) for sb in at.selectbox]
             assert "new_research_brain_tier" not in sb_keys
+            paid_cb = at.checkbox(key="new_research_allow_paid")
+            assert paid_cb.value is False
+            assert paid_cb.disabled is False
 
             mode_sb = [sb for sb in at.selectbox if sb.label == "⚡ Modus"][0]
             assert list(mode_sb.options) == ["⚡ Fast", "🔎 Standard", "🧠 Deep"]
@@ -713,14 +743,31 @@ class TestAiBrainUiOptionsAndCleanup:
             submit_btn.click().run()
             assert not at.exception
 
-            jobs = repo.list_jobs(limit=1)
+            jobs = repo.list_jobs(limit=5)
             assert len(jobs) == 1
             assert jobs[0].depth == ResearchDepth.FAST
+            assert jobs[0].allow_paid is False
 
-            # Jobs-Tab zeigt `⚡ Fast` und keinerlei alte Modell-Kennzeichnungen
+            # Jobs-Tab zeigt `⚡ Fast`, kein `💳 Paid` bei Free-Lauf und keinerlei alte Modell-Badges
             job_captions = " ".join(c.value for c in at.main.caption)
             assert "🤖" not in job_captions
             assert "gemini-" not in job_captions
             assert "⚡ Fast" in job_captions
+            assert "💳 Paid" not in job_captions
+
+            # Zweiter Lauf mit aktivierter Paid-Checkbox im Neu-Tab
+            at.button(key="sidebar_nav_new").click().run()
+            at.checkbox(key="new_research_allow_paid").set_value(True)
+            topic_input2 = [inp for inp in at.text_input if "Recherche-Thema" in inp.label][0]
+            topic_input2.set_value("Tiefenanalyse mit Paid-Fallback")
+            submit_btn2 = [b for b in at.button if "Recherche starten" in b.label][0]
+            submit_btn2.click().run()
+            assert not at.exception
+
+            paid_jobs = [j for j in repo.list_jobs(limit=5) if j.topic == "Tiefenanalyse mit Paid-Fallback"]
+            assert len(paid_jobs) == 1
+            assert paid_jobs[0].allow_paid is True
+            job_captions_after = " ".join(c.value for c in at.main.caption)
+            assert "💳 Paid" in job_captions_after
 
         repo.close()

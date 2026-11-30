@@ -61,6 +61,7 @@ def map_row_to_job(row: dict[str, Any]) -> ResearchJob:
         report_format=str(row.get("report_format") or "compact"),
         language=str(row.get("language") or "de"),
         notify_email=str(row.get("notify_email") or ""),
+        allow_paid=bool(int(row.get("allow_paid") or 0)),
         status=JobStatus(str(row.get("status") or "queued")),
         phase=JobPhase(str(row.get("phase") or "queued")),
         progress_percent=int(row.get("progress_percent") or 0),

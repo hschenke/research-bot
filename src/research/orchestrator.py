@@ -188,6 +188,7 @@ class ResearchOrchestrator:
                 on_action=lambda msg: self._repo.update_live_action(job.id, msg),
                 language=job.language,
                 tier=job.depth.value,
+                allow_paid=job.allow_paid,
             )
         return self._llm
 

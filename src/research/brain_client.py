@@ -1,4 +1,4 @@
-"""Leichtgewichtige AI-Brain-Verbindungs-, Policy-, Zitat- und Laufzeithelfer (`AI_BRAIN_KEY`)."""
+"""Leichtgewichtige AI-Brain-Verbindungs-, Zitat- und Laufzeithelfer (`AI_BRAIN_KEY`)."""
 
 from __future__ import annotations
 
@@ -50,31 +50,6 @@ def connect_ai_brain(caller: str = BRAIN_CALLER_NAME) -> Any:
     import ai_brain
 
     return ai_brain.connect(caller=caller)
-
-
-def resolve_brain_call_options(
-    brain: Any,
-    tier: str | None = None,
-) -> tuple[str, bool, bool | None]:
-    """Löst `(tier, allow_paid, use_maps)` direkt aus Modus (`fast`/`standard`/`deep`) + `AppBrainPolicy` auf.
-
-    - Das Tier kommt 1:1 vom gewählten Research-Bot-Modus (`fast`, `standard`, `deep`).
-    - `allow_paid` (Fail-Safe: `False`) und `maps_mode` (`resolved_use_maps`) stammen zentral aus `AppBrainPolicy`.
-    """
-    normalized = normalize_brain_tier(tier)
-    allow_paid = False
-    use_maps: bool | None = None
-    try:
-        policy = brain.get_app_policy()
-        allow_paid = bool(getattr(policy, "allow_paid", False))
-        use_maps = getattr(policy, "resolved_use_maps", None)
-    except Exception as exc:
-        logger.warning(
-            "AppBrainPolicy konnte für Tier '%s' nicht geladen werden (%s) – erzwinge Free-Only.",
-            normalized,
-            exc,
-        )
-    return normalized, allow_paid, use_maps
 
 
 def convert_brain_citations(raw_citations: Sequence[Any]) -> list[SourceCitation]:

@@ -40,6 +40,16 @@ class TestSqlResearchRepository:
         job = repo.create_job(req)
         assert job.status == JobStatus.QUEUED
         assert job.depth == ResearchDepth.DEEP
+        assert job.allow_paid is False
+
+        paid_job = repo.create_job(
+            ResearchRequest(topic="Paid-Lauf Test", depth=ResearchDepth.FAST, allow_paid=True)
+        )
+        assert paid_job.allow_paid is True
+        reloaded_paid = repo.get_job(paid_job.id)
+        assert reloaded_paid is not None
+        assert reloaded_paid.allow_paid is True
+        repo.delete_job_and_report(paid_job.id)
 
         assert repo.claim_job(job.id, worker_id="worker-1") is True
         assert repo.claim_job(job.id, worker_id="worker-2") is False
@@ -214,6 +224,54 @@ class TestSqlResearchRepository:
         assert migrated_cfg.get_depth_profile(ResearchDepth.FAST).label == "Custom Fast"
         assert migrated_cfg.get_depth_profile(ResearchDepth.DEEP).label == "Custom Deep"
         assert migrated_cfg.style.sources_heading_de == "## Historische Quellen"
+        repo.close()
+
+    def test_initialize_schema_migrates_legacy_table_without_allow_paid_column(self) -> None:
+        executor = SqliteExecutor(":memory:")
+        executor.execute(
+            """
+            CREATE TABLE research_jobs (
+                id TEXT PRIMARY KEY,
+                topic TEXT NOT NULL,
+                focus_instructions TEXT NOT NULL DEFAULT '',
+                depth TEXT NOT NULL DEFAULT 'standard',
+                report_format TEXT NOT NULL DEFAULT 'compact',
+                language TEXT NOT NULL DEFAULT 'de',
+                notify_email TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'queued',
+                phase TEXT NOT NULL DEFAULT 'queued',
+                progress_percent INTEGER NOT NULL DEFAULT 0,
+                status_message TEXT NOT NULL DEFAULT '',
+                error_message TEXT NOT NULL DEFAULT '',
+                cancel_requested INTEGER NOT NULL DEFAULT 0,
+                email_sent INTEGER NOT NULL DEFAULT 0,
+                worker_id TEXT NOT NULL DEFAULT '',
+                plan_json TEXT NOT NULL DEFAULT '',
+                baseline_markdown TEXT NOT NULL DEFAULT '',
+                findings_json TEXT NOT NULL DEFAULT '[]',
+                progress_log_json TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL,
+                started_at TEXT,
+                completed_at TEXT,
+                heartbeat_at TEXT
+            )
+            """,
+            (),
+        )
+        executor.execute(
+            "INSERT INTO research_jobs (id, topic, created_at) VALUES (?, ?, ?)",
+            ("legacy123456", "Alter Bestandslauf", datetime.now(UTC).isoformat()),
+        )
+
+        repo = SqlResearchRepository(executor)
+        repo.initialize_schema()
+
+        legacy_job = repo.get_job("legacy123456")
+        assert legacy_job is not None
+        assert legacy_job.allow_paid is False
+
+        new_paid = repo.create_job(ResearchRequest(topic="Neuer Paid-Lauf", allow_paid=True))
+        assert new_paid.allow_paid is True
         repo.close()
 
 

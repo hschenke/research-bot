@@ -254,7 +254,6 @@ def test_web_app_rules_tab_saves_resets_and_recovers_stale_jobs(tmp_path: Path) 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("src.ui.app.load_app_settings", lambda: settings)
         mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: True)
-        mp.setattr("src.ui.views.ai_brain_options_editor.is_ai_brain_configured", lambda: False)
         mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
         mp.setattr(
             "src.ui.views.recovery_panel.JobDispatcher.dispatch",

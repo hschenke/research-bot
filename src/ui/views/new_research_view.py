@@ -78,6 +78,17 @@ def render_new_research_view(
                 format_func=lambda code: "Deutsch" if code == "de" else "English",
             )
 
+        allow_paid = st.checkbox(
+            "💳 Paid-Modelle bei Bedarf erlauben",
+            value=False,
+            disabled=not brain_ready,
+            key="new_research_allow_paid",
+            help=(
+                "Standardmäßig AUS (Free-Only, 0 % Kosten). "
+                "Bei Aktivierung dürfen Paid-Modelle für diesen Lauf als Fallback genutzt werden."
+            ),
+        )
+
         submitted = st.form_submit_button(
             "🚀 Recherche starten",
             type="primary",
@@ -97,6 +108,7 @@ def render_new_research_view(
         report_format=selected_format,
         language=selected_lang,
         notify_email=settings.email_to,
+        allow_paid=bool(allow_paid),
     )
 
 
@@ -109,6 +121,7 @@ def _handle_job_submission(
     report_format: str,
     language: str,
     notify_email: str,
+    allow_paid: bool = False,
 ) -> None:
     try:
         validated = validate_research_request(
@@ -118,6 +131,7 @@ def _handle_job_submission(
             language=language,
             notify_email=notify_email,
             report_format=report_format,
+            allow_paid=allow_paid,
         )
         job = repository.create_job(validated)
         dispatcher = JobDispatcher(settings)

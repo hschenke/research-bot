@@ -183,7 +183,10 @@ def _build_job_caption(
     parts = [badge]
     if include_duration:
         parts.append(f"⏱️ {_compute_job_duration_label(job)}")
-    parts.extend([profile.label, fmt_preset.label, format_datetime_german(job.created_at)])
+    parts.append(profile.label)
+    if job.allow_paid:
+        parts.append("💳 Paid")
+    parts.extend([fmt_preset.label, format_datetime_german(job.created_at)])
     return " · ".join(parts)
 
 

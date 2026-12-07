@@ -35,7 +35,6 @@ class ResearchRequest(BaseModel):
     report_format: str = Field(default="compact", min_length=1, max_length=40)
     language: str = Field(default="de", pattern=r"^(de|en)$")
     notify_email: str = Field(default="", max_length=254)
-    allow_paid: bool = Field(default=False)
 
 
 class SourceCitation(BaseModel):
@@ -103,7 +102,6 @@ class ResearchJob(BaseModel):
     report_format: str = "compact"
     language: str = "de"
     notify_email: str = ""
-    allow_paid: bool = False
     status: JobStatus = JobStatus.QUEUED
     phase: JobPhase = JobPhase.QUEUED
     progress_percent: int = Field(default=0, ge=0, le=100)

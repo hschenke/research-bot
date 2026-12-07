@@ -1,4 +1,4 @@
-"""Schlanke AI-Brain-Gateway-Schicht: 1:1 Tier-Verschmelzung (`fast`/`standard`/`deep`)."""
+"""Schlanke AI-Brain-Gateway-Schicht: 1:1 Tier-Verschmelzung (`fast`/`standard`/`deep`) mit hybrider Free+Paid-Mischung."""
 
 from __future__ import annotations
 
@@ -55,7 +55,6 @@ def create_research_gateway(
     *,
     brain: Any | None = None,
     tier: str = "standard",
-    allow_paid: bool = False,
     cancel_check: Callable[[], None] | None = None,
     on_action: Callable[[str], None] | None = None,
     language: str = "de",
@@ -69,7 +68,6 @@ def create_research_gateway(
         return BrainResearchGateway(
             brain=brain,
             tier=tier,
-            allow_paid=allow_paid,
             cancel_check=cancel_check,
             on_action=on_action,
             language=language,
@@ -81,14 +79,13 @@ def create_research_gateway(
 
 
 class BrainResearchGateway:
-    """Erfüllt `ResearchLLMGateway` über `ai_brain` mit 1:1 Tier-Bindung, Pro-Lauf-Budget & Auto-Maps."""
+    """Erfüllt `ResearchLLMGateway` über `ai_brain` mit 1:1 Tier-Bindung, Hybrid-Fusion & Auto-Maps."""
 
     def __init__(
         self,
         *,
         brain: Any | None = None,
         tier: str = "standard",
-        allow_paid: bool = False,
         cancel_check: Callable[[], None] | None = None,
         on_action: Callable[[str], None] | None = None,
         language: str = "de",
@@ -99,7 +96,6 @@ class BrainResearchGateway:
         self._brain = brain if brain is not None else connect_ai_brain(caller=BRAIN_CALLER_NAME)
         self._owns_brain = (brain is None) if owns_brain is None else owns_brain
         self._tier = normalize_brain_tier(tier)
-        self._allow_paid = bool(allow_paid)
         self._cancel_check = cancel_check
         self._on_action = on_action
         self._language = language
@@ -114,10 +110,6 @@ class BrainResearchGateway:
     def tier(self) -> str:
         return self._tier
 
-    @property
-    def allow_paid(self) -> bool:
-        return self._allow_paid
-
     def for_job(
         self,
         *,
@@ -125,15 +117,12 @@ class BrainResearchGateway:
         on_action: Callable[[str], None] | None = None,
         language: str | None = None,
         tier: str | None = None,
-        allow_paid: bool | None = None,
     ) -> BrainResearchGateway:
-        """Erzeugt eine leichtgewichtige Job-Sicht mit geteilter Brain-Verbindung, 1:1 Tier & Pro-Lauf-Budget."""
+        """Erzeugt eine leichtgewichtige Job-Sicht mit geteilter Brain-Verbindung und 1:1 Tier."""
         eff_tier = self._tier if tier is None else normalize_brain_tier(tier)
-        eff_paid = self._allow_paid if allow_paid is None else bool(allow_paid)
         return BrainResearchGateway(
             brain=self._brain,
             tier=eff_tier,
-            allow_paid=eff_paid,
             cancel_check=cancel_check or self._cancel_check,
             on_action=on_action if on_action is not None else self._on_action,
             language=language or self._language,
@@ -181,7 +170,6 @@ class BrainResearchGateway:
                 prompt,
                 tier=self._tier,
                 system_instruction=system_instruction,
-                allow_paid=self._allow_paid,
                 on_action=self._on_action,
             )
         except JobCancelledError:
@@ -210,7 +198,6 @@ class BrainResearchGateway:
                 schema_cls,
                 tier=self._tier,
                 system_instruction=system_instruction,
-                allow_paid=self._allow_paid,
             )
             return parsed
         except JobCancelledError:
@@ -232,7 +219,6 @@ class BrainResearchGateway:
             "tier": self._tier,
             "language": self._language,
             "system_instruction": system_instruction,
-            "allow_paid": self._allow_paid,
             "on_action": self._on_action,
         }
         # Maps Grounding läuft immer im Auto-Modus (Geo-Smart):
@@ -269,7 +255,6 @@ class BrainResearchGateway:
             "tier": self._tier,
             "language": self._language,
             "max_results": max(1, min(int(max_results), 12)),
-            "allow_paid": self._allow_paid,
             "on_action": self._on_action,
         }
         if prefer_maps:
@@ -287,7 +272,7 @@ class BrainResearchGateway:
         """Lädt bereinigten Volltext einer Detailseite über `brain.fetch_page(...)` (SSRF-geschützt)."""
         self._check_cancelled()
         try:
-            page = self._brain.fetch_page(url, allow_paid=self._allow_paid)
+            page = self._brain.fetch_page(url)
         except JobCancelledError:
             raise
         except Exception as exc:

@@ -10,7 +10,6 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         report_format TEXT NOT NULL DEFAULT 'compact',
         language TEXT NOT NULL DEFAULT 'de',
         notify_email TEXT NOT NULL DEFAULT '',
-        allow_paid INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'queued',
         phase TEXT NOT NULL DEFAULT 'queued',
         progress_percent INTEGER NOT NULL DEFAULT 0,

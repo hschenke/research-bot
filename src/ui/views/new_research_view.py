@@ -68,7 +68,10 @@ def render_new_research_view(
                 options=depth_options,
                 index=default_depth_idx,
                 format_func=lambda d: cfg.get_depth_profile(d).label,
-                help="Steuert Recherche-Tiefe und AI-Brain Tier 1:1 (Fast / Standard / Deep).",
+                help=(
+                    "Steuert Recherche-Tiefe und AI-Brain Tier 1:1 (Fast / Standard / Deep). "
+                    "Hybride Free+Paid-Modelle werden automatisch je nach Dashboard-Verbrauch eingemischt."
+                ),
             )
         with col_lang:
             selected_lang = st.selectbox(
@@ -77,17 +80,6 @@ def render_new_research_view(
                 index=0 if cfg.default_language == "de" else 1,
                 format_func=lambda code: "Deutsch" if code == "de" else "English",
             )
-
-        allow_paid = st.checkbox(
-            "💳 Paid-Modelle bei Bedarf erlauben",
-            value=False,
-            disabled=not brain_ready,
-            key="new_research_allow_paid",
-            help=(
-                "Standardmäßig AUS (Free-Only, 0 % Kosten). "
-                "Bei Aktivierung dürfen Paid-Modelle für diesen Lauf als Fallback genutzt werden."
-            ),
-        )
 
         submitted = st.form_submit_button(
             "🚀 Recherche starten",
@@ -108,7 +100,6 @@ def render_new_research_view(
         report_format=selected_format,
         language=selected_lang,
         notify_email=settings.email_to,
-        allow_paid=bool(allow_paid),
     )
 
 
@@ -121,7 +112,6 @@ def _handle_job_submission(
     report_format: str,
     language: str,
     notify_email: str,
-    allow_paid: bool = False,
 ) -> None:
     try:
         validated = validate_research_request(
@@ -131,7 +121,6 @@ def _handle_job_submission(
             language=language,
             notify_email=notify_email,
             report_format=report_format,
-            allow_paid=allow_paid,
         )
         job = repository.create_job(validated)
         dispatcher = JobDispatcher(settings)

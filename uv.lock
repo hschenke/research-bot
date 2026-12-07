@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -87,8 +87,8 @@ wheels = [
 
 [[package]]
 name = "bot-dashboard"
-version = "0.22.1"
-source = { git = "https://github.com/hschenke/bot-dashboard.git?rev=main#a09926b724215b2ba22f0777a9b2356b8e738d67" }
+version = "0.36.0"
+source = { git = "https://github.com/hschenke/bot-dashboard.git?rev=main#bfa3a4e61b092477f3649944845c125a6a67dc56" }
 dependencies = [
     { name = "beautifulsoup4" },
     { name = "defusedxml" },
@@ -1769,7 +1769,7 @@ wheels = [
 
 [[package]]
 name = "research-bot"
-version = "0.18.0"
+version = "0.19.0"
 source = { editable = "." }
 dependencies = [
     { name = "bot-dashboard" },

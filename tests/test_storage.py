@@ -40,16 +40,6 @@ class TestSqlResearchRepository:
         job = repo.create_job(req)
         assert job.status == JobStatus.QUEUED
         assert job.depth == ResearchDepth.DEEP
-        assert job.allow_paid is False
-
-        paid_job = repo.create_job(
-            ResearchRequest(topic="Paid-Lauf Test", depth=ResearchDepth.FAST, allow_paid=True)
-        )
-        assert paid_job.allow_paid is True
-        reloaded_paid = repo.get_job(paid_job.id)
-        assert reloaded_paid is not None
-        assert reloaded_paid.allow_paid is True
-        repo.delete_job_and_report(paid_job.id)
 
         assert repo.claim_job(job.id, worker_id="worker-1") is True
         assert repo.claim_job(job.id, worker_id="worker-2") is False
@@ -226,7 +216,7 @@ class TestSqlResearchRepository:
         assert migrated_cfg.style.sources_heading_de == "## Historische Quellen"
         repo.close()
 
-    def test_initialize_schema_migrates_legacy_table_without_allow_paid_column(self) -> None:
+    def test_initialize_schema_stays_compatible_with_legacy_allow_paid_column(self) -> None:
         executor = SqliteExecutor(":memory:")
         executor.execute(
             """
@@ -238,6 +228,7 @@ class TestSqlResearchRepository:
                 report_format TEXT NOT NULL DEFAULT 'compact',
                 language TEXT NOT NULL DEFAULT 'de',
                 notify_email TEXT NOT NULL DEFAULT '',
+                allow_paid INTEGER NOT NULL DEFAULT 0,
                 status TEXT NOT NULL DEFAULT 'queued',
                 phase TEXT NOT NULL DEFAULT 'queued',
                 progress_percent INTEGER NOT NULL DEFAULT 0,
@@ -259,8 +250,8 @@ class TestSqlResearchRepository:
             (),
         )
         executor.execute(
-            "INSERT INTO research_jobs (id, topic, created_at) VALUES (?, ?, ?)",
-            ("legacy123456", "Alter Bestandslauf", datetime.now(UTC).isoformat()),
+            "INSERT INTO research_jobs (id, topic, allow_paid, created_at) VALUES (?, ?, ?, ?)",
+            ("legacy123456", "Alter Bestandslauf", 1, datetime.now(UTC).isoformat()),
         )
 
         repo = SqlResearchRepository(executor)
@@ -268,10 +259,10 @@ class TestSqlResearchRepository:
 
         legacy_job = repo.get_job("legacy123456")
         assert legacy_job is not None
-        assert legacy_job.allow_paid is False
+        assert legacy_job.topic == "Alter Bestandslauf"
 
-        new_paid = repo.create_job(ResearchRequest(topic="Neuer Paid-Lauf", allow_paid=True))
-        assert new_paid.allow_paid is True
+        new_job = repo.create_job(ResearchRequest(topic="Neuer Hybrid-Lauf"))
+        assert new_job.topic == "Neuer Hybrid-Lauf"
         repo.close()
 
 

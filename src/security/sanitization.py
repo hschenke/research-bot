@@ -68,7 +68,6 @@ def validate_research_request(
     language: str = "de",
     notify_email: str = "",
     report_format: str = "compact",
-    allow_paid: bool = False,
 ) -> ResearchRequest:
     """Validiert und bereinigt alle Eingabefelder für einen neuen Recherche-Auftrag."""
     clean_topic = strip_control_characters(topic).strip()
@@ -98,7 +97,6 @@ def validate_research_request(
         report_format=validate_format_key(report_format),
         language=clean_lang,
         notify_email=validate_email_address(notify_email),
-        allow_paid=bool(allow_paid),
     )
 
 

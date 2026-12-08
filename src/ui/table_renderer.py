@@ -129,7 +129,11 @@ def _format_cell_value(val: Any, col: str, is_url: bool) -> str:
 
 
 def _build_html_headers(
-    df: pd.DataFrame, sort_col: str | None, sort_dir: str, job_id: str | None
+    df: pd.DataFrame,
+    sort_col: str | None,
+    sort_dir: str,
+    job_id: str | None,
+    active_tab: str = "reports",
 ) -> list[str]:
     """Erzeugt anklickbare Sortier-Header für jede Tabellenspalte."""
     th_elements: list[str] = []
@@ -137,8 +141,8 @@ def _build_html_headers(
         is_cur = sort_col == col
         next_d = "desc" if (is_cur and sort_dir == "asc") else "asc"
         arrow = ("▲" if sort_dir == "asc" else "▼") if is_cur else "↕"
-        qp = {**st.query_params, "tab": "reports", "tbl_sort": col, "tbl_dir": next_d}
-        if job_id:
+        qp = {**st.query_params, "tab": active_tab, "tbl_sort": col, "tbl_dir": next_d}
+        if job_id and active_tab == "reports":
             qp["job_id"] = job_id
         th_elements.append(
             f'<th><a href="?{urllib.parse.urlencode(qp)}" target="_self" title="Nach {html.escape(col)} sortieren">'
@@ -153,9 +157,10 @@ def _build_html_table(
     sort_col: str | None,
     sort_dir: str,
     job_id: str | None,
+    active_tab: str = "reports",
 ) -> str:
     """Baut eine vollständige HTML-Tabelle mit interaktiven Sortier-Headern und Begriff-Tooltips."""
-    headers = "".join(_build_html_headers(df, sort_col, sort_dir, job_id))
+    headers = "".join(_build_html_headers(df, sort_col, sort_dir, job_id, active_tab=active_tab))
     tr_elements: list[str] = []
     for _, row in df.iterrows():
         tds = [f"<td>{_format_cell_value(row[c], c, c in url_columns)}</td>" for c in df.columns]
@@ -211,7 +216,9 @@ _apply_compact_column_filter = _filter_compact_columns
 
 
 def render_markdown_with_interactive_tables(
-    content_markdown: str, job_id: str | None = None
+    content_markdown: str,
+    job_id: str | None = None,
+    active_tab: str = "reports",
 ) -> None:
     """Rendert Markdown mit responsiver HTML-Tabelle, anklickbaren Links, Sortierung und Tooltips."""
     blocks = split_markdown_by_tables(content_markdown)
@@ -242,7 +249,10 @@ def render_markdown_with_interactive_tables(
             s_dir = str(st.query_params.get("tbl_dir", "asc") or "asc").lower()
             if s_col and s_col in df.columns:
                 df = _sort_dataframe(df, s_col, s_dir)
-            st.markdown(_build_html_table(df, url_columns, s_col, s_dir, job_id), unsafe_allow_html=True)
+            st.markdown(
+                _build_html_table(df, url_columns, s_col, s_dir, job_id, active_tab=active_tab),
+                unsafe_allow_html=True,
+            )
             st.caption("💡 *Klick auf Spaltenkopf sortiert · (?) zeigt Kurzinfo*")
             with st.expander("📋 Raw Markdown", expanded=False):
                 st.markdown("\n".join(table_lines))

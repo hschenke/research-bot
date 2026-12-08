@@ -2,13 +2,15 @@
 
 import streamlit as st
 
+from src.ui.benchmark_styles import get_benchmark_css
+
 _STATIC_APP_CSS = """
 <style>
   /* Ausreichend Abstand unter der fixierten Streamlit-Top-Bar (verhindert Abschneiden auf Mobile & Desktop) */
   .block-container {
       padding-top: 3.75rem !important;
       padding-bottom: 2.5rem !important;
-      max-width: 1080px;
+      max-width: 1220px;
   }
   footer, div[data-testid="stDecoration"] {
       display: none !important;
@@ -102,8 +104,8 @@ _STATIC_APP_CSS = """
   }
 
   /* Kompakte Aktions-Buttons (.md, .html, E-Mail, Delete, Stop, Report) immer klein & nebeneinander */
-  div[data-testid="stHorizontalBlock"]:has([data-testid="stDownloadButton"]),
-  div[data-testid="stColumn"] div[data-testid="stHorizontalBlock"] {
+  div[data-testid="stHorizontalBlock"]:has([data-testid="stDownloadButton"]):not(:has(.bm-report-pane)),
+  div[data-testid="stColumn"] div[data-testid="stHorizontalBlock"]:not(:has(.bm-report-pane)) {
       display: flex !important;
       flex-direction: row !important;
       flex-wrap: wrap !important;
@@ -112,14 +114,14 @@ _STATIC_APP_CSS = """
       justify-content: flex-start !important;
       margin: 0.15rem 0 0.45rem 0 !important;
   }
-  div[data-testid="stHorizontalBlock"]:has([data-testid="stDownloadButton"]) > div[data-testid="stColumn"],
-  div[data-testid="stColumn"] div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+  div[data-testid="stHorizontalBlock"]:has([data-testid="stDownloadButton"]):not(:has(.bm-report-pane)) > div[data-testid="stColumn"],
+  div[data-testid="stColumn"] div[data-testid="stHorizontalBlock"]:not(:has(.bm-report-pane)) > div[data-testid="stColumn"] {
       width: auto !important;
       min-width: 0 !important;
       flex: 0 0 auto !important;
   }
-  div[data-testid="stHorizontalBlock"]:has([data-testid="stDownloadButton"]) button,
-  div[data-testid="stColumn"] div[data-testid="stHorizontalBlock"] button {
+  div[data-testid="stHorizontalBlock"]:has([data-testid="stDownloadButton"]):not(:has(.bm-report-pane)) button,
+  div[data-testid="stColumn"] div[data-testid="stHorizontalBlock"]:not(:has(.bm-report-pane)) button {
       padding: 0.22rem 0.62rem !important;
       min-height: 1.95rem !important;
       font-size: 0.8rem !important;
@@ -173,10 +175,16 @@ _STATIC_APP_CSS = """
       }
       div[data-baseweb="tab-list"] {
           gap: 0.35rem !important;
+          overflow-x: auto !important;
+          scrollbar-width: none !important;
+      }
+      div[data-baseweb="tab-list"]::-webkit-scrollbar {
+          display: none !important;
       }
       button[data-baseweb="tab"] {
           font-size: 0.76rem !important;
           padding: 0.34rem 0.24rem 0.42rem 0.24rem !important;
+          white-space: nowrap !important;
       }
       button[data-baseweb="tab"] p {
           font-size: 0.76rem !important;
@@ -263,7 +271,7 @@ _STATIC_APP_CSS = """
       vertical-align: middle;
       outline: none;
       user-select: none;
-      transition: all 0.14s ease;
+      transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
   }
   .surf-tip-icon:hover, .surf-tip-icon:focus, .surf-tip-icon:active {
       background: #2563eb;
@@ -317,5 +325,6 @@ _STATIC_APP_CSS = """
 def inject_static_styles() -> None:
     """Injiziert ausschließlich konstantes Layout-CSS ohne jegliche Benutzereingaben."""
     st.markdown(_STATIC_APP_CSS, unsafe_allow_html=True)
+    st.markdown(get_benchmark_css(), unsafe_allow_html=True)
 
 

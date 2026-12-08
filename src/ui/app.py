@@ -16,17 +16,19 @@ from src.ui.auth_view import (
 )
 from src.ui.styles import inject_static_styles
 from src.ui.views.active_jobs_view import render_active_jobs_view
+from src.ui.views.benchmark_view import render_benchmark_view
 from src.ui.views.domain_config_view import render_domain_config_view
 from src.ui.views.new_research_view import render_new_research_view
 from src.ui.views.reports_view import render_reports_view
 
 MAIN_NAV_TAB_KEY: str = "main_navigation_tab"
 DOMAIN_CONFIG_CACHE_KEY: str = "_cached_domain_config"
-NAV_TAB_KEYS: tuple[str, ...] = ("new", "jobs", "reports", "rules")
+NAV_TAB_KEYS: tuple[str, ...] = ("new", "jobs", "reports", "benchmark", "rules")
 NAV_TAB_TITLES: tuple[str, ...] = (
     "🚀 Neu",
     "⏳ Jobs",
     "📚 Reports",
+    "🧪 Test",
     "🎛️ Rules",
 )
 NAV_KEY_TO_TITLE: dict[str, str] = dict(zip(NAV_TAB_KEYS, NAV_TAB_TITLES, strict=True))
@@ -152,7 +154,7 @@ def run_streamlit_app() -> None:
         unsafe_allow_html=True,
     )
 
-    tab_new, tab_jobs, tab_reports, tab_rules = st.tabs(
+    tab_new, tab_jobs, tab_reports, tab_benchmark, tab_rules = st.tabs(
         list(NAV_TAB_TITLES),
         key=MAIN_NAV_TAB_KEY,
         on_change=_on_top_tab_change,
@@ -177,6 +179,14 @@ def run_streamlit_app() -> None:
     if tab_reports.open:
         with tab_reports:
             render_reports_view(
+                settings=settings,
+                repository=repository,
+                role=role,
+                domain_config=domain_config,
+            )
+    if tab_benchmark.open:
+        with tab_benchmark:
+            render_benchmark_view(
                 settings=settings,
                 repository=repository,
                 role=role,

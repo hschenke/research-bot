@@ -262,7 +262,7 @@ def test_web_app_rules_tab_saves_resets_and_recovers_stale_jobs(tmp_path: Path) 
 
         at = AppTest.from_function(_entry).run()
         assert not at.exception
-        assert [t.label for t in at.tabs] == ["🚀 Neu", "⏳ Jobs", "📚 Reports", "🎛️ Rules"]
+        assert [t.label for t in at.tabs] == ["🚀 Neu", "⏳ Jobs", "📚 Reports", "🧪 Test", "🎛️ Rules"]
         assert len([i for i in at.text_input if "E-Mail" in i.label]) == 0
 
         depth_box = [sb for sb in at.selectbox if sb.label == "⚡ Modus"][0]

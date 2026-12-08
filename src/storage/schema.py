@@ -50,7 +50,22 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         updated_at TEXT NOT NULL
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS benchmark_runs (
+        id TEXT PRIMARY KEY,
+        topic TEXT NOT NULL,
+        focus_instructions TEXT NOT NULL DEFAULT '',
+        report_format TEXT NOT NULL DEFAULT 'compact',
+        language TEXT NOT NULL DEFAULT 'de',
+        fast_job_id TEXT NOT NULL,
+        standard_job_id TEXT NOT NULL,
+        deep_job_id TEXT NOT NULL,
+        ai_verdict_json TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    );
+    """,
     "CREATE INDEX IF NOT EXISTS idx_jobs_status_created ON research_jobs(status, created_at DESC);",
     "CREATE INDEX IF NOT EXISTS idx_jobs_heartbeat ON research_jobs(status, heartbeat_at);",
     "CREATE INDEX IF NOT EXISTS idx_reports_created ON research_reports(created_at DESC);",
+    "CREATE INDEX IF NOT EXISTS idx_benchmarks_created ON benchmark_runs(created_at DESC);",
 )

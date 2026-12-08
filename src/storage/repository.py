@@ -12,6 +12,7 @@ from src.config.constants import (
     DEFAULT_REPORTS_LIST_LIMIT,
     DEFAULT_STALE_JOB_MINUTES,
 )
+from src.domain.benchmark_models import BenchmarkRun, BenchmarkVerdict
 from src.domain.domain_config import DomainConfig
 from src.domain.enums import JobPhase, JobStatus
 from src.domain.models import (
@@ -23,6 +24,7 @@ from src.domain.models import (
     SubTopicFinding,
 )
 from src.storage.base_repository import JobCheckpoint, ResearchRepository, utc_now_iso
+from src.storage.benchmark_store import BenchmarkStore
 from src.storage.config_store import DomainConfigStore
 from src.storage.executor import SqlExecutor
 from src.storage.job_lifecycle_store import JobLifecycleStore
@@ -47,6 +49,7 @@ class SqlResearchRepository(ResearchRepository):
         self._report_store = CheckpointAndReportStore(executor)
         self._lifecycle_store = JobLifecycleStore(executor)
         self._config_store = DomainConfigStore(executor)
+        self._benchmark_store = BenchmarkStore(executor)
 
     @property
     def backend_name(self) -> str:
@@ -297,6 +300,39 @@ class SqlResearchRepository(ResearchRepository):
 
     def reset_domain_config(self) -> DomainConfig:
         return self._config_store.reset_domain_config()
+
+    def create_benchmark_run(
+        self,
+        *,
+        topic: str,
+        focus_instructions: str,
+        report_format: str,
+        language: str,
+        fast_job_id: str,
+        standard_job_id: str,
+        deep_job_id: str,
+    ) -> BenchmarkRun:
+        return self._benchmark_store.create_run(
+            topic=topic,
+            focus_instructions=focus_instructions,
+            report_format=report_format,
+            language=language,
+            fast_job_id=fast_job_id,
+            standard_job_id=standard_job_id,
+            deep_job_id=deep_job_id,
+        )
+
+    def get_benchmark_run(self, run_id: str) -> BenchmarkRun | None:
+        return self._benchmark_store.get_run(run_id)
+
+    def list_benchmark_runs(self, limit: int = 30) -> list[BenchmarkRun]:
+        return self._benchmark_store.list_runs(limit=limit)
+
+    def save_benchmark_verdict(self, run_id: str, verdict: BenchmarkVerdict) -> None:
+        self._benchmark_store.save_verdict(run_id, verdict)
+
+    def delete_benchmark_run(self, run_id: str) -> bool:
+        return self._benchmark_store.delete_run(run_id)
 
     def close(self) -> None:
         self._executor.close()

@@ -12,6 +12,7 @@ from src.config.constants import (
     DEFAULT_STALE_JOB_MINUTES,
 )
 from src.config.domain_loader import load_default_domain_config
+from src.domain.benchmark_models import BenchmarkRun, BenchmarkVerdict
 from src.domain.domain_config import DomainConfig
 from src.domain.enums import JobPhase, JobStatus
 from src.domain.models import (
@@ -205,6 +206,39 @@ class ResearchRepository(ABC):
     def reset_domain_config(self) -> DomainConfig:
         """Setzt die Fachlogik auf die Standardwerte aus `config/settings.yaml` zurück."""
         return load_default_domain_config()
+
+    def create_benchmark_run(
+        self,
+        *,
+        topic: str,
+        focus_instructions: str,
+        report_format: str,
+        language: str,
+        fast_job_id: str,
+        standard_job_id: str,
+        deep_job_id: str,
+    ) -> BenchmarkRun:
+        """Erstellt einen neuen 3-Modi-Benchmark-Lauf."""
+        raise NotImplementedError
+
+    def get_benchmark_run(self, run_id: str) -> BenchmarkRun | None:
+        """Lädt einen einzelnen Benchmark-Lauf anhand seiner ID."""
+        _ = run_id
+        return None
+
+    def list_benchmark_runs(self, limit: int = 30) -> list[BenchmarkRun]:
+        """Listet vorhandene 3-Modi-Benchmark-Läufe absteigend auf."""
+        _ = limit
+        return []
+
+    def save_benchmark_verdict(self, run_id: str, verdict: BenchmarkVerdict) -> None:
+        """Speichert das AI-Brain-Vergleichsurteil für einen Benchmark-Lauf."""
+        _ = (run_id, verdict)
+
+    def delete_benchmark_run(self, run_id: str) -> bool:
+        """Löscht einen Benchmark-Lauf aus der Datenbank."""
+        _ = run_id
+        return False
 
     @abstractmethod
     def close(self) -> None:

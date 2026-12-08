@@ -85,6 +85,7 @@ def execute_subtopics_batch(
         check_alive()
 
         def _on_sub_action(detail: str) -> None:
+            check_alive()
             formatted = f"[Teilgebiet {subtopic.index}/{total}] {detail}"
             with lock:
                 active_actions[subtopic.index] = formatted
@@ -101,15 +102,19 @@ def execute_subtopics_batch(
             domain_config=cfg,
         )
 
-    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="subtopic") as pool:
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="subtopic")
+    cancelled_early = False
+    try:
         future_map = {pool.submit(_run_one, st): st for st in pending}
         for fut in as_completed(future_map):
             st = future_map[fut]
             try:
                 finding = fut.result()
             except JobCancelledError:
+                cancelled_early = True
                 for other in future_map:
                     other.cancel()
+                pool.shutdown(wait=False, cancel_futures=True)
                 raise
             except ResearchBotError as exc:
                 with lock:
@@ -141,6 +146,9 @@ def execute_subtopics_batch(
                     message=f"Teilgebiet abgeschlossen ({len(completed)}/{total}): {st.title}",
                     live_status_override=next_live,
                 )
+    finally:
+        if not cancelled_early:
+            pool.shutdown(wait=True)
 
     can_use_partial = bool(completed) and (
         allow_partial_on_error or (first_error is not None and is_quota_error(first_error))

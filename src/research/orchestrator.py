@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol
 
 from src.config.constants import (
     AUTO_RESUME_COOLDOWN_SECONDS,
+    CANCEL_WATCH_INTERVAL_SECONDS,
     FAST_RESUME_COOLDOWN_SECONDS,
     HEARTBEAT_INTERVAL_SECONDS,
     MAX_AUTO_JOB_RESUMES,
@@ -67,15 +70,23 @@ class ResearchOrchestrator:
         llm_gateway: ResearchLLMGateway,
         notifier: ReportNotifier | None = None,
         external_cancel_event: threading.Event | None = None,
+        on_remote_cancel: Callable[[str], None] | None = None,
     ) -> None:
         self._settings = settings
         self._repo = repository
         self._llm = llm_gateway
         self._notifier = notifier
         self._cancel_event = external_cancel_event
+        self._on_remote_cancel = on_remote_cancel
+        self._job_cancel_event = threading.Event()
+        self._cancel_check_lock = threading.Lock()
+        self._last_db_cancel_check: float = 0.0
 
     def execute_job(self, job_id: str, worker_id: str = "worker") -> ResearchReport | None:
         """Beansprucht und verarbeitet einen Auftrag inkl. Live-Status & Selbstheilung."""
+        self._job_cancel_event.clear()
+        with self._cancel_check_lock:
+            self._last_db_cancel_check = 0.0
         domain_cfg = self._repo.get_domain_config()
         claimed = self._repo.claim_job(
             job_id=job_id,
@@ -102,11 +113,19 @@ class ResearchOrchestrator:
             hb_thread.join(timeout=1.0)
 
     def _heartbeat_loop(self, job_id: str, stop_event: threading.Event) -> None:
-        while not stop_event.wait(timeout=HEARTBEAT_INTERVAL_SECONDS):
+        last_hb = time.monotonic()
+        while not stop_event.wait(timeout=CANCEL_WATCH_INTERVAL_SECONDS):
             try:
                 if self._is_cancelled_fast(job_id):
+                    self._job_cancel_event.set()
+                    self._repo.mark_job_cancelled(job_id)
+                    if self._on_remote_cancel is not None:
+                        self._on_remote_cancel(job_id)
                     return
-                self._repo.touch_heartbeat(job_id)
+                now = time.monotonic()
+                if now - last_hb >= HEARTBEAT_INTERVAL_SECONDS:
+                    self._repo.touch_heartbeat(job_id)
+                    last_hb = now
             except Exception as exc:
                 logger.debug("Heartbeat-Tick für '%s' übersprungen: %s", job_id, exc)
 
@@ -115,6 +134,9 @@ class ResearchOrchestrator:
             return None
 
         for resume_idx in range(MAX_AUTO_JOB_RESUMES + 1):
+            if self._is_cancelled_fast(job_id):
+                self._repo.mark_job_cancelled(job_id)
+                return None
             job = self._repo.get_job(job_id)
             if job is None:
                 return None
@@ -172,20 +194,40 @@ class ResearchOrchestrator:
         sleep_with_cancel_check(wait_sec, lambda: self._check_alive(job.id))
 
     def _is_cancelled_fast(self, job_id: str) -> bool:
-        if self._cancel_event is not None and self._cancel_event.is_set():
+        if (self._cancel_event is not None and self._cancel_event.is_set()) or self._job_cancel_event.is_set():
             return True
-        return self._repo.is_cancellation_requested(job_id)
+        if self._repo.is_cancellation_requested(job_id):
+            self._job_cancel_event.set()
+            return True
+        return False
+
+    def _check_cancelled_only(self, job_id: str) -> None:
+        if (self._cancel_event is not None and self._cancel_event.is_set()) or self._job_cancel_event.is_set():
+            raise JobCancelledError(f"Abbruch für Job '{job_id}' angefordert.")
+        now = time.monotonic()
+        should_query_db = False
+        with self._cancel_check_lock:
+            if now - self._last_db_cancel_check >= CANCEL_WATCH_INTERVAL_SECONDS:
+                self._last_db_cancel_check = now
+                should_query_db = True
+        if should_query_db and self._repo.is_cancellation_requested(job_id):
+            self._job_cancel_event.set()
+            raise JobCancelledError(f"Abbruch für Job '{job_id}' angefordert.")
 
     def _check_alive(self, job_id: str) -> None:
         if self._is_cancelled_fast(job_id):
             raise JobCancelledError(f"Abbruch für Job '{job_id}' angefordert.")
         self._repo.touch_heartbeat(job_id)
 
+    def _emit_live_action(self, job_id: str, msg: str) -> None:
+        self._check_cancelled_only(job_id)
+        self._repo.update_live_action(job_id, msg)
+
     def _bind_gateway(self, job: ResearchJob) -> ResearchLLMGateway:
         if hasattr(self._llm, "for_job"):
             return self._llm.for_job(
-                cancel_check=lambda: self._check_alive(job.id),
-                on_action=lambda msg: self._repo.update_live_action(job.id, msg),
+                cancel_check=lambda: self._check_cancelled_only(job.id),
+                on_action=lambda msg: self._emit_live_action(job.id, msg),
                 language=job.language,
                 tier=job.depth.value,
             )
@@ -258,7 +300,7 @@ class ResearchOrchestrator:
             verification_markdown=enrichment_md,
             extra_citations=extra_citations,
             duration_seconds=_calculate_elapsed_seconds(refreshed_job.started_at),
-            on_action=lambda msg: self._repo.update_live_action(job.id, msg),
+            on_action=lambda msg: self._emit_live_action(job.id, msg),
             profile=profile,
             domain_config=domain_config,
             warnings=warnings,
@@ -360,7 +402,7 @@ class ResearchOrchestrator:
             profile=profile,
             domain_config=domain_config,
             on_heartbeat=lambda: self._check_alive(job.id),
-            on_action=lambda msg: self._repo.update_live_action(job.id, msg),
+            on_action=lambda msg: self._emit_live_action(job.id, msg),
         )
 
     def _send_notification_if_configured(self, job_id: str, report: ResearchReport) -> None:

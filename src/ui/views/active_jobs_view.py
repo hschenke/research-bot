@@ -39,6 +39,9 @@ def render_active_jobs_view(
     flash_msg = st.session_state.pop("_jobs_tab_flash", None)
     if flash_msg:
         st.success(str(flash_msg))
+    warn_msg = st.session_state.pop("_jobs_tab_warning", None)
+    if warn_msg:
+        st.warning(str(warn_msg))
 
     cfg = domain_config or repository.get_domain_config() or load_default_domain_config()
     active_count = repository.count_jobs(statuses=ACTIVE_JOB_STATUSES)
@@ -287,6 +290,7 @@ def _render_active_admin_actions(
     dispatcher: JobDispatcher,
 ) -> None:
     btn_stop, btn_del = st.columns(2)
+    is_remote = job.worker_id.startswith("gh-run-")
     with btn_stop:
         if st.button(
             "⏹️ Stop",
@@ -295,7 +299,13 @@ def _render_active_admin_actions(
             help="Sofort stoppen",
         ):
             repository.request_cancellation(job.id)
-            dispatcher.stop_job_execution(job.id, worker_id=job.worker_id)
+            warn = dispatcher.stop_job_execution(
+                job.id,
+                worker_id=job.worker_id,
+                async_remote=not is_remote,
+            )
+            if warn:
+                st.session_state["_jobs_tab_warning"] = warn
             _stay_on_jobs_tab_and_rerun()
     with btn_del:
         if st.button(
@@ -305,7 +315,13 @@ def _render_active_admin_actions(
             help="Stoppen & löschen",
         ):
             repository.request_cancellation(job.id)
-            dispatcher.stop_job_execution(job.id, worker_id=job.worker_id)
+            warn = dispatcher.stop_job_execution(
+                job.id,
+                worker_id=job.worker_id,
+                async_remote=not is_remote,
+            )
+            if warn:
+                st.session_state["_jobs_tab_warning"] = warn
             repository.delete_job_and_report(job.id)
             _stay_on_jobs_tab_and_rerun()
 

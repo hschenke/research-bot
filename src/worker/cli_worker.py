@@ -6,8 +6,11 @@ import argparse
 import logging
 import os
 import sys
+import threading
 
+from src.config.constants import CLI_CANCEL_HARD_EXIT_GRACE_SECONDS
 from src.config.settings import load_app_settings
+from src.domain.enums import JobStatus
 from src.notifications.notifier import EmailNotifier
 from src.research.brain_client import is_ai_brain_configured
 from src.research.brain_gateway import create_research_gateway
@@ -57,18 +60,28 @@ def run_worker_cli(argv: list[str] | None = None) -> int:
     repo = create_repository(settings, initialize=True)
     worker_id = f"gh-run-{os.getenv('GITHUB_RUN_ID', 'cli')}"
     gateway = None
+    exit_timer: threading.Timer | None = None
+    timer_lock = threading.Lock()
+
+    def _on_remote_cancel(cancelled_job_id: str) -> None:
+        nonlocal exit_timer
+        logger.warning(
+            "Remote-Abbruch für Job '%s' erkannt – beende Worker-Prozess kurzfristig.",
+            cancelled_job_id,
+        )
+        if "PYTEST_CURRENT_TEST" in os.environ:
+            return
+        with timer_lock:
+            if exit_timer is None:
+                exit_timer = threading.Timer(
+                    CLI_CANCEL_HARD_EXIT_GRACE_SECONDS,
+                    lambda: os._exit(0),
+                )
+                exit_timer.daemon = True
+                exit_timer.start()
 
     try:
-        gateway = create_research_gateway()
-        notifier = EmailNotifier(settings)
-        orchestrator = ResearchOrchestrator(
-            settings=settings,
-            repository=repo,
-            llm_gateway=gateway,
-            notifier=notifier,
-        )
-
-        target_ids = (
+        raw_ids = (
             [args.job_id.strip()]
             if args.job_id.strip()
             else repo.find_claimable_job_ids(
@@ -77,15 +90,36 @@ def run_worker_cli(argv: list[str] | None = None) -> int:
             )
         )
 
-        if not target_ids:
-            logger.info("Keine wartenden oder unterbrochenen Recherche-Aufträge vorhanden.")
+        active_ids: list[str] = []
+        for cid in raw_ids:
+            job = repo.get_job(cid)
+            if job is None or job.cancel_requested or job.status not in {JobStatus.QUEUED, JobStatus.RUNNING}:
+                logger.info("Überspringe bereits abgebrochenen oder inaktiven Job '%s'.", cid)
+                continue
+            active_ids.append(cid)
+
+        if not active_ids:
+            logger.info("Keine wartenden oder aktiven Recherche-Aufträge vorhanden.")
             return 0
 
-        for current_id in target_ids:
+        gateway = create_research_gateway()
+        notifier = EmailNotifier(settings)
+        orchestrator = ResearchOrchestrator(
+            settings=settings,
+            repository=repo,
+            llm_gateway=gateway,
+            notifier=notifier,
+            on_remote_cancel=_on_remote_cancel,
+        )
+
+        for current_id in active_ids:
             logger.info("Starte Verarbeitung von Auftrag '%s' (Worker: %s)...", current_id, worker_id)
             orchestrator.execute_job(job_id=current_id, worker_id=worker_id)
         return 0
     finally:
+        with timer_lock:
+            if exit_timer is not None:
+                exit_timer.cancel()
         if gateway is not None:
             gateway.close()
         repo.close()

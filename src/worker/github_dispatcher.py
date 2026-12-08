@@ -6,7 +6,7 @@ import logging
 
 import requests
 
-from src.config.constants import GITHUB_API_TIMEOUT_SECONDS
+from src.config.constants import GITHUB_API_TIMEOUT_SECONDS, GITHUB_CANCEL_TIMEOUT_SECONDS
 from src.config.settings import AppSettings
 from src.domain.exceptions import DispatchError
 
@@ -57,18 +57,22 @@ class GitHubActionsDispatcher:
 
         logger.info("GitHub Actions Workflow '%s' für Job '%s' gestartet.", workflow, job_id)
 
-    def cancel_workflow_for_worker(self, worker_id: str) -> bool:
-        """Beendet einen laufenden GitHub-Actions-Run anhand seiner `gh-run-<id>` Kennung."""
+    def cancel_workflow_for_worker_with_status(
+        self,
+        worker_id: str,
+        timeout_seconds: float = GITHUB_CANCEL_TIMEOUT_SECONDS,
+    ) -> tuple[bool, str]:
+        """Beendet einen laufenden GitHub-Actions-Run und liefert `(ok, statusmeldung)`."""
         if not self._settings.has_github_worker_configured:
-            return False
+            return False, "GitHub-Token oder Repository fehlt für den Cloud-Abbruch."
 
         clean_worker = (worker_id or "").strip()
         if not clean_worker.startswith("gh-run-"):
-            return False
+            return False, "Worker-ID gehört zu keinem GitHub-Actions-Run."
 
         run_id = clean_worker.removeprefix("gh-run-").strip()
         if not run_id.isdigit():
-            return False
+            return False, f"Ungültige GitHub Run-ID '{run_id}'."
 
         repo = self._settings.github_repo.strip("/")
         endpoint = f"https://api.github.com/repos/{repo}/actions/runs/{run_id}/cancel"
@@ -77,16 +81,25 @@ class GitHubActionsDispatcher:
             response = requests.post(
                 endpoint,
                 headers=self._headers(),
-                timeout=GITHUB_API_TIMEOUT_SECONDS,
+                timeout=timeout_seconds,
             )
             if response.status_code in {202, 409}:
                 logger.info("GitHub Actions Run '%s' erfolgreich zum Abbruch signalisiert.", run_id)
-                return True
+                return True, ""
             logger.warning(
                 "GitHub Actions Run-Cancel für '%s' antwortete mit HTTP %s.",
                 run_id,
                 response.status_code,
             )
+            return False, (
+                f"GitHub Actions Run #{run_id} konnte nicht per API gestoppt werden "
+                f"(HTTP {response.status_code}). Worker bricht über Datenbank-Flag ab."
+            )
         except requests.RequestException as exc:
             logger.warning("GitHub Actions Run-Cancel für '%s' fehlgeschlagen: %s", run_id, exc)
-        return False
+            return False, f"GitHub Actions Run-Cancel fehlgeschlagen: {exc}"
+
+    def cancel_workflow_for_worker(self, worker_id: str) -> bool:
+        """Beendet einen laufenden GitHub-Actions-Run anhand seiner `gh-run-<id>` Kennung."""
+        ok, _ = self.cancel_workflow_for_worker_with_status(worker_id)
+        return ok

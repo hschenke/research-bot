@@ -72,6 +72,9 @@ class LocalBackgroundRunner:
         repo = create_repository(self._settings, initialize=False)
         gateway = None
         try:
+            if cancel_event.is_set() or repo.is_cancellation_requested(job_id):
+                repo.mark_job_cancelled(job_id)
+                return
             gateway = create_research_gateway()
             notifier = EmailNotifier(self._settings)
             orchestrator = ResearchOrchestrator(
@@ -83,9 +86,11 @@ class LocalBackgroundRunner:
             )
             orchestrator.execute_job(job_id=job_id, worker_id="local-thread")
         except Exception as exc:
-            if not cancel_event.is_set():
+            if not cancel_event.is_set() and not repo.is_cancellation_requested(job_id):
                 logger.exception("Lokaler Worker konnte Job '%s' nicht starten", job_id)
                 repo.mark_job_failed(job_id, str(exc))
+            else:
+                repo.mark_job_cancelled(job_id)
         finally:
             if gateway is not None:
                 gateway.close()

@@ -166,9 +166,11 @@ def _run_search_and_batch_extract(
     all_citations: list[SourceCitation] = []
     topic_is_local = has_local_place_intent(job.topic, job.focus_instructions)
 
-    with ThreadPoolExecutor(max_workers=min(5, len(queries)), thread_name_prefix="enrich-s") as pool:
+    search_pool = ThreadPoolExecutor(max_workers=min(5, len(queries)), thread_name_prefix="enrich-s")
+    search_cancelled = False
+    try:
         futs = {
-            pool.submit(
+            search_pool.submit(
                 search_fn,
                 q,
                 max_results=6,
@@ -182,8 +184,10 @@ def _run_search_and_batch_extract(
             try:
                 cites = fut.result()
             except JobCancelledError:
+                search_cancelled = True
                 for other in futs:
                     other.cancel()
+                search_pool.shutdown(wait=False, cancel_futures=True)
                 raise
             except Exception as exc:
                 logger.debug("Enrichment-Suche '%s' übersprungen: %s", q, exc)
@@ -193,6 +197,9 @@ def _run_search_and_batch_extract(
                 all_citations = merge_citations(all_citations, cites)
         ordered_hits.sort(key=lambda item: item[0])
         search_results = [(q, cites) for _, q, cites in ordered_hits]
+    finally:
+        if not search_cancelled:
+            search_pool.shutdown(wait=True)
 
     if on_heartbeat:
         on_heartbeat()
@@ -205,20 +212,27 @@ def _run_search_and_batch_extract(
     if callable(fetch_fn) and urls_to_fetch:
         if on_action:
             on_action(f"📄 Lade {len(urls_to_fetch)} Detailseiten für Bewertungen, Preise & Adressen...")
-        with ThreadPoolExecutor(max_workers=min(4, len(urls_to_fetch)), thread_name_prefix="enrich-f") as pool:
-            f_map = {pool.submit(fetch_fn, u, max_chars=2200): u for u in urls_to_fetch}
+        fetch_pool = ThreadPoolExecutor(max_workers=min(4, len(urls_to_fetch)), thread_name_prefix="enrich-f")
+        fetch_cancelled = False
+        try:
+            f_map = {fetch_pool.submit(fetch_fn, u, max_chars=2200): u for u in urls_to_fetch}
             for fut in as_completed(f_map):
                 url = f_map[fut]
                 try:
                     page = fut.result()
                 except JobCancelledError:
+                    fetch_cancelled = True
                     for other in f_map:
                         other.cancel()
+                    fetch_pool.shutdown(wait=False, cancel_futures=True)
                     raise
                 except Exception:
                     page = None
                 if page is not None:
                     fetched_pages.append((page[0], url, page[1]))
+        finally:
+            if not fetch_cancelled:
+                fetch_pool.shutdown(wait=True)
 
     if on_heartbeat:
         on_heartbeat()
@@ -309,15 +323,19 @@ def _run_grounded_fallback(
             on_heartbeat()
         return grounded.text.strip(), extract_inline_citations(grounded)
 
-    with ThreadPoolExecutor(max_workers=len(capped), thread_name_prefix="enrich") as pool:
+    pool = ThreadPoolExecutor(max_workers=len(capped), thread_name_prefix="enrich")
+    cancelled_early = False
+    try:
         f_map = {pool.submit(_one, q): (idx, q) for idx, q in enumerate(capped, start=1)}
         for fut in as_completed(f_map):
             idx, q = f_map[fut]
             try:
                 text, cites = fut.result()
             except JobCancelledError:
+                cancelled_early = True
                 for other in f_map:
                     other.cancel()
+                pool.shutdown(wait=False, cancel_futures=True)
                 raise
             except ResearchBotError as exc:
                 logger.warning("Detail-Enrichment '%s' übersprungen (%s).", q, exc)
@@ -326,6 +344,9 @@ def _run_grounded_fallback(
                 enriched_blocks.append((idx, f"#### Ergänzung {idx} ({q})\n{text}"))
             if cites:
                 all_citations = merge_citations(all_citations, cites)
+    finally:
+        if not cancelled_early:
+            pool.shutdown(wait=True)
 
     enriched_blocks.sort(key=lambda pair: pair[0])
     return "\n\n".join(block for _, block in enriched_blocks), all_citations

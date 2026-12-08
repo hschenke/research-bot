@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import threading
 from collections.abc import Callable, Sequence
@@ -22,6 +23,23 @@ from src.research.brain_client import (
 
 logger = logging.getLogger(__name__)
 ModelT = TypeVar("ModelT", bound=BaseModel)
+
+
+def _supports_kwarg(fn: Any, kwarg_name: str) -> bool:
+    """Prüft sicher, ob eine Methode ein optionales Keyword-Argument akzeptiert (z. B. `cancel_check`)."""
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == kwarg_name and param.kind in (
+            inspect.Parameter.KEYWORD_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -139,6 +157,11 @@ class BrainResearchGateway:
         if self._on_action is not None:
             self._on_action(text)
 
+    def _guarded_on_action(self, text: str) -> None:
+        """Prüft vor jeder AI-Brain-Teilstufe auf Abbruch und leitet Status-Updates weiter."""
+        self._check_cancelled()
+        self._emit_action(text)
+
     def _check_cancelled(self) -> None:
         if self._cancel_check is not None:
             self._cancel_check()
@@ -165,18 +188,22 @@ class BrainResearchGateway:
         """Führt eine reine Textgenerierung über `brain.generate_text(...)` aus."""
         self._check_cancelled()
         self._emit_action(f"🧠 AI-Brain Synthese ({self._tier})...")
+        kwargs: dict[str, Any] = {
+            "tier": self._tier,
+            "system_instruction": system_instruction,
+            "on_action": self._guarded_on_action,
+        }
+        if _supports_kwarg(self._brain.generate_text, "cancel_check"):
+            kwargs["cancel_check"] = self._check_cancelled
         try:
-            res = self._brain.generate_text(
-                prompt,
-                tier=self._tier,
-                system_instruction=system_instruction,
-                on_action=self._on_action,
-            )
+            res = self._brain.generate_text(prompt, **kwargs)
         except JobCancelledError:
             raise
         except Exception as exc:
+            self._check_cancelled()
             raise LLMProviderError(f"AI-Brain Textgenerierung fehlgeschlagen: {exc}") from exc
 
+        self._check_cancelled()
         self._record_warnings(getattr(res, "warnings", ()))
         return GroundedGeneration(
             text=str(getattr(res, "text", "") or ""),
@@ -192,17 +219,24 @@ class BrainResearchGateway:
         """Führt eine strukturierte Schema-Abfrage über `brain.generate_structured(...)` aus."""
         self._check_cancelled()
         self._emit_action(f"🧠 AI-Brain Strukturanalyse ({self._tier})...")
+        kwargs: dict[str, Any] = {
+            "tier": self._tier,
+            "system_instruction": system_instruction,
+        }
+        if _supports_kwarg(self._brain.generate_structured, "cancel_check"):
+            kwargs["cancel_check"] = self._check_cancelled
         try:
             parsed, _model_used = self._brain.generate_structured(
                 prompt,
                 schema_cls,
-                tier=self._tier,
-                system_instruction=system_instruction,
+                **kwargs,
             )
+            self._check_cancelled()
             return parsed
         except JobCancelledError:
             raise
         except Exception as exc:
+            self._check_cancelled()
             raise LLMProviderError(f"AI-Brain Strukturanalyse fehlgeschlagen: {exc}") from exc
 
     def generate_grounded(
@@ -219,8 +253,10 @@ class BrainResearchGateway:
             "tier": self._tier,
             "language": self._language,
             "system_instruction": system_instruction,
-            "on_action": self._on_action,
+            "on_action": self._guarded_on_action,
         }
+        if _supports_kwarg(self._brain.ask, "cancel_check"):
+            ask_kwargs["cancel_check"] = self._check_cancelled
         # Maps Grounding läuft immer im Auto-Modus (Geo-Smart):
         # Lokaler Orts-/Gastro-/Hotelbezug aktiviert `use_maps=True`, sonst Auto-Erkennung im AI-Brain (`None`).
         if prefer_maps:
@@ -228,6 +264,7 @@ class BrainResearchGateway:
 
         try:
             res = self._brain.ask(prompt, **ask_kwargs)
+            self._check_cancelled()
             text = str(getattr(res, "text", "") or "").strip()
             if text:
                 self._record_warnings(getattr(res, "warnings", ()))
@@ -238,8 +275,10 @@ class BrainResearchGateway:
         except JobCancelledError:
             raise
         except Exception as exc:
+            self._check_cancelled()
             logger.warning("AI-Brain ask() fehlgeschlagen (%s) – nutze generate_text() Fallback.", exc)
 
+        self._check_cancelled()
         return self.generate_text(prompt, system_instruction=system_instruction)
 
     def search_web(
@@ -255,8 +294,10 @@ class BrainResearchGateway:
             "tier": self._tier,
             "language": self._language,
             "max_results": max(1, min(int(max_results), 12)),
-            "on_action": self._on_action,
+            "on_action": self._guarded_on_action,
         }
+        if _supports_kwarg(self._brain.search, "cancel_check"):
+            search_kwargs["cancel_check"] = self._check_cancelled
         if prefer_maps:
             search_kwargs["use_maps"] = True
         try:
@@ -264,20 +305,27 @@ class BrainResearchGateway:
         except JobCancelledError:
             raise
         except Exception as exc:
+            self._check_cancelled()
             logger.warning("AI-Brain search() für '%s' fehlgeschlagen: %s", query[:60], exc)
             return []
+        self._check_cancelled()
         return convert_brain_citations(getattr(res, "citations", ()))
 
     def fetch_page_text(self, url: str, *, max_chars: int = 2600) -> tuple[str, str] | None:
         """Lädt bereinigten Volltext einer Detailseite über `brain.fetch_page(...)` (SSRF-geschützt)."""
         self._check_cancelled()
+        fetch_kwargs: dict[str, Any] = {}
+        if _supports_kwarg(self._brain.fetch_page, "cancel_check"):
+            fetch_kwargs["cancel_check"] = self._check_cancelled
         try:
-            page = self._brain.fetch_page(url)
+            page = self._brain.fetch_page(url, **fetch_kwargs)
         except JobCancelledError:
             raise
         except Exception as exc:
+            self._check_cancelled()
             logger.debug("AI-Brain fetch_page() für '%s' übersprungen: %s", url[:60], exc)
             return None
+        self._check_cancelled()
         text = str(getattr(page, "text_content", "") or "").strip()
         if not text:
             return None

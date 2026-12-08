@@ -82,13 +82,19 @@ class JobDispatcher:
         job_id: str,
         worker_id: str = "",
         async_remote: bool = True,
-    ) -> None:
+    ) -> str | None:
         """Beendet laufende lokale Threads und aktive GitHub-Actions-Runs für `job_id`."""
         runner = get_shared_local_runner(self._settings)
         runner.cancel_job(job_id)
 
-        if not (worker_id.startswith("gh-run-") and self._settings.has_github_worker_configured):
-            return
+        if not worker_id.startswith("gh-run-"):
+            return None
+        if not self._settings.has_github_worker_configured:
+            return (
+                "GitHub-Token/Repo nicht konfiguriert; Cloud-Runner stoppt über DB-Abbruchsignal."
+                if not async_remote
+                else None
+            )
 
         if async_remote:
             threading.Thread(
@@ -97,8 +103,10 @@ class JobDispatcher:
                 daemon=True,
                 name=f"gh-cancel-{job_id}",
             ).start()
-        else:
-            self._gh_dispatcher.cancel_workflow_for_worker(worker_id)
+            return None
+
+        ok, msg = self._gh_dispatcher.cancel_workflow_for_worker_with_status(worker_id)
+        return None if ok else msg
 
     def auto_recover_stale_jobs(self, repository: ResearchRepository) -> int:
         """Prüft gedrosselt auf verwaiste Aufträge und setzt sie automatisch am Checkpoint fort."""

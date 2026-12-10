@@ -280,3 +280,41 @@ def test_stale_session_domain_config_invalidates_cleanly_after_deploy(tmp_path: 
         assert not at.exception
 
     repo.close()
+
+
+def test_admin_login_never_exposes_token_in_url_and_url_admin_token_is_rejected(tmp_path: Path) -> None:
+    from src.security.auth import generate_admin_token
+
+    db_file = tmp_path / "ui_auth_url_sec.db"
+    settings = AppSettings(sqlite_path=str(db_file), app_password="super-secret-password")
+    repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
+    repo.initialize_schema()
+
+    def _entry() -> None:
+        from src.ui.app import run_streamlit_app as _run
+
+        _run()
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("src.ui.app.load_app_settings", lambda: settings)
+        mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: True)
+        mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
+
+        # 1. Kopierter Admin-Token in der URL darf KEINEN Admin-Zugriff gewähren und wird entfernt
+        at_hijack = AppTest.from_function(_entry)
+        at_hijack.query_params["auth"] = generate_admin_token("super-secret-password")
+        at_hijack.run()
+        assert not at_hijack.exception
+        assert "auth" not in at_hijack.query_params
+        assert "sidebar_logout_btn" not in [getattr(b, "key", None) for b in at_hijack.sidebar.button]
+
+        # 2. Regulärer Passwort-Login darf niemals `?auth=adm:...` in die URL schreiben
+        pw_input = [inp for inp in at_hijack.text_input if inp.label == "Passwort"][0]
+        pw_input.set_value("super-secret-password")
+        login_btn = [btn for btn in at_hijack.button if btn.label == "Login"][0]
+        login_btn.click().run()
+        assert not at_hijack.exception
+        assert "auth" not in at_hijack.query_params
+        assert "sidebar_logout_btn" in [getattr(b, "key", None) for b in at_hijack.sidebar.button]
+
+    repo.close()

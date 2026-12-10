@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from urllib.parse import unquote
+
 import streamlit as st
 
 from src.config.constants import ADMIN_TOKEN_MAX_AGE_SECONDS, AUTH_COOKIE_NAME
@@ -14,6 +17,8 @@ from src.security.auth import (
     verify_admin_token,
     verify_readonly_token,
 )
+
+_SAFE_ADMIN_TOKEN_PATTERN = re.compile(r"^adm:[0-9]{1,20}:[0-9a-f]{64}$")
 
 
 @st.cache_resource
@@ -34,6 +39,8 @@ def _run_script_iframe(js_code: str) -> None:
 
 def _inject_auth_cookie_js(token: str) -> None:
     """Schreibt das signierte Admin-Token ausschließlich als Cookie (30 Tage, SameSite=Lax, Secure unter HTTPS)."""
+    if not _SAFE_ADMIN_TOKEN_PATTERN.match(token):
+        return
     js = f"""
     <script>
     (function() {{
@@ -43,13 +50,21 @@ def _inject_auth_cookie_js(token: str) -> None:
                 isHttps = true;
             }}
         }} catch(e) {{}}
-        var cookieStr = "{AUTH_COOKIE_NAME}=" + encodeURIComponent("{token}") +
-                        "; path=/; max-age={ADMIN_TOKEN_MAX_AGE_SECONDS}; SameSite=Lax" +
-                        (isHttps ? "; Secure" : "");
+        try {{
+            if (top && top.location && top.location.protocol === "https:") {{
+                isHttps = true;
+            }}
+        }} catch(e) {{}}
+        var exp = new Date(Date.now() + ({ADMIN_TOKEN_MAX_AGE_SECONDS} * 1000)).toUTCString();
+        var cookieStr = "{AUTH_COOKIE_NAME}={token}" +
+                        "; path=/; max-age={ADMIN_TOKEN_MAX_AGE_SECONDS}; expires=" + exp +
+                        "; SameSite=Lax" + (isHttps ? "; Secure" : "");
+        try {{ top.document.cookie = cookieStr; }} catch(e) {{}}
         try {{ parent.document.cookie = cookieStr; }} catch(e) {{}}
         try {{ document.cookie = cookieStr; }} catch(e) {{}}
         try {{ window.localStorage.removeItem("{AUTH_COOKIE_NAME}"); }} catch(e) {{}}
         try {{ parent.window.localStorage.removeItem("{AUTH_COOKIE_NAME}"); }} catch(e) {{}}
+        try {{ top.window.localStorage.removeItem("{AUTH_COOKIE_NAME}"); }} catch(e) {{}}
     }})();
     </script>
     """
@@ -61,11 +76,25 @@ def _inject_clear_cookie_js() -> None:
     js = f"""
     <script>
     (function() {{
-        var expired = "{AUTH_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax";
+        var isHttps = window.location.protocol === "https:";
+        try {{
+            if (parent && parent.location && parent.location.protocol === "https:") {{
+                isHttps = true;
+            }}
+        }} catch(e) {{}}
+        try {{
+            if (top && top.location && top.location.protocol === "https:") {{
+                isHttps = true;
+            }}
+        }} catch(e) {{}}
+        var expired = "{AUTH_COOKIE_NAME}=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax" +
+                      (isHttps ? "; Secure" : "");
+        try {{ top.document.cookie = expired; }} catch(e) {{}}
         try {{ parent.document.cookie = expired; }} catch(e) {{}}
         try {{ document.cookie = expired; }} catch(e) {{}}
         try {{ window.localStorage.removeItem("{AUTH_COOKIE_NAME}"); }} catch(e) {{}}
         try {{ parent.window.localStorage.removeItem("{AUTH_COOKIE_NAME}"); }} catch(e) {{}}
+        try {{ top.window.localStorage.removeItem("{AUTH_COOKIE_NAME}"); }} catch(e) {{}}
     }})();
     </script>
     """
@@ -76,6 +105,16 @@ def _strip_auth_query_param() -> None:
     """Entfernt `auth` aus den URL-Query-Parametern, damit niemals Admin-Tokens in der URL verbleiben."""
     if "auth" in st.query_params:
         del st.query_params["auth"]
+
+
+def _read_admin_cookie_token() -> str:
+    """Liest und URL-dekodiert das Admin-Cookie defensiv aus `st.context.cookies`."""
+    if not (hasattr(st, "context") and hasattr(st.context, "cookies")):
+        return ""
+    raw_cookie = str(st.context.cookies.get(AUTH_COOKIE_NAME, "") or "").strip()
+    if not raw_cookie:
+        return ""
+    return unquote(raw_cookie).strip()
 
 
 def determine_session_role(settings: AppSettings) -> AuthRole:
@@ -101,12 +140,11 @@ def determine_session_role(settings: AppSettings) -> AuthRole:
         return AuthRole.READONLY
 
     # 1. Signiertes Admin-Cookie aus Streamlit-Request-Kontext prüfen (nie über URL)
-    if hasattr(st, "context") and hasattr(st.context, "cookies"):
-        cookie_token = str(st.context.cookies.get(AUTH_COOKIE_NAME, "") or "")
-        if verify_admin_token(cookie_token, settings.app_password):
-            st.session_state["auth_role"] = AuthRole.ADMIN
-            _strip_auth_query_param()
-            return AuthRole.ADMIN
+    cookie_token = _read_admin_cookie_token()
+    if cookie_token and verify_admin_token(cookie_token, settings.app_password):
+        st.session_state["auth_role"] = AuthRole.ADMIN
+        _strip_auth_query_param()
+        return AuthRole.ADMIN
 
     # 2. URL-Query-Parameter erlaubt ausschließlich Read-Only-Lese-Tokens (`ro:...`)
     query_token = str(st.query_params.get("auth", "") or "")
@@ -135,6 +173,10 @@ def check_login_gate(settings: AppSettings, current_role: AuthRole) -> bool:
 
     if current_role == AuthRole.READONLY:
         return True
+
+    # Cookie-Löschung erst nach dem Logout-Rerun rendern, damit der Iframe im Browser ausgeführt wird
+    if st.session_state.pop("_pending_clear_cookie", False):
+        _inject_clear_cookie_js()
 
     st.markdown("### 🔐 Login")
     st.caption("Passwort eingeben (30 Tage Session-Cookie).")
@@ -179,6 +221,7 @@ def _render_password_form(settings: AppSettings, form_key: str) -> None:
         admin_token = generate_admin_token(settings.app_password)
         st.session_state["auth_role"] = AuthRole.ADMIN
         st.session_state["explicit_logout"] = False
+        st.session_state.pop("_pending_clear_cookie", None)
         st.session_state["_pending_cookie_token"] = admin_token
         _strip_auth_query_param()
         st.rerun()
@@ -188,9 +231,9 @@ def _render_password_form(settings: AppSettings, form_key: str) -> None:
 
 
 def _perform_logout() -> None:
-    _inject_clear_cookie_js()
     st.session_state["auth_role"] = AuthRole.GUEST
     st.session_state["explicit_logout"] = True
+    st.session_state["_pending_clear_cookie"] = True
     st.session_state.pop("_pending_cookie_token", None)
     st.session_state.pop("_persisted_cookie_token", None)
     _strip_auth_query_param()

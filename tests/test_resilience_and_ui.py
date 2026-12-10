@@ -318,3 +318,43 @@ def test_admin_login_never_exposes_token_in_url_and_url_admin_token_is_rejected(
         assert "sidebar_logout_btn" in [getattr(b, "key", None) for b in at_hijack.sidebar.button]
 
     repo.close()
+
+
+def test_admin_cookie_persists_across_reload_even_when_percent_encoded(tmp_path: Path) -> None:
+    from urllib.parse import quote
+
+    from src.config.constants import AUTH_COOKIE_NAME
+    from src.security.auth import generate_admin_token
+
+    db_file = tmp_path / "ui_auth_cookie_reload.db"
+    settings = AppSettings(sqlite_path=str(db_file), app_password="super-secret-password")
+    repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
+    repo.initialize_schema()
+
+    token = generate_admin_token("super-secret-password")
+    encoded_cookie_value = quote(token, safe="")
+    assert "%3A" in encoded_cookie_value
+
+    def _entry() -> None:
+        from src.ui.app import run_streamlit_app as _run
+
+        _run()
+
+    class _FakeContext:
+        def __init__(self, cookies: dict[str, str]) -> None:
+            self.cookies = cookies
+
+    for cookie_val in (token, encoded_cookie_value):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("src.ui.app.load_app_settings", lambda: settings)
+            mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: True)
+            mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
+            mp.setattr("src.ui.auth_view.st.context", _FakeContext({AUTH_COOKIE_NAME: cookie_val}))
+
+            # Frische Session (wie nach F5-Reload) muss allein über das Cookie als ADMIN eingeloggt bleiben
+            at = AppTest.from_function(_entry).run()
+            assert not at.exception
+            assert "auth" not in at.query_params
+            assert "sidebar_logout_btn" in [getattr(b, "key", None) for b in at.sidebar.button]
+
+    repo.close()

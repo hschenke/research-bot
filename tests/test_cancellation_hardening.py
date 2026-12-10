@@ -37,7 +37,7 @@ class _BrainWithoutCancelCheck:
         self,
         query: str,
         *,
-        tier: BrainTier | str = BrainTier.STANDARD,
+        tier: BrainTier | str = BrainTier.PAID,
         language: str = "de",
         system_instruction: str = "",
         use_maps: bool | None = None,
@@ -49,7 +49,7 @@ class _BrainWithoutCancelCheck:
             on_action("🔎 Suche läuft...")
         return BrainGenerationResult(
             text="Darf bei Abbruch nicht mehr erscheinen",
-            tier=BrainTier.STANDARD,
+            tier=BrainTier.PAID,
             model_used="mock",
         )
 
@@ -57,13 +57,13 @@ class _BrainWithoutCancelCheck:
         self,
         prompt: str,
         *,
-        tier: BrainTier | str = BrainTier.FAST,
+        tier: BrainTier | str = BrainTier.FREE,
         system_instruction: str = "",
         on_action: Any = None,
     ) -> BrainGenerationResult:
         _ = (prompt, tier, system_instruction, on_action)
         self.generate_text_calls += 1
-        return BrainGenerationResult(text="Fallback", tier=BrainTier.FAST, model_used="mock")
+        return BrainGenerationResult(text="Fallback", tier=BrainTier.FREE, model_used="mock")
 
 
 class _BrainWithCancelCheck:
@@ -76,7 +76,7 @@ class _BrainWithCancelCheck:
         self,
         query: str,
         *,
-        tier: BrainTier | str = BrainTier.STANDARD,
+        tier: BrainTier | str = BrainTier.PAID,
         language: str = "de",
         system_instruction: str = "",
         use_maps: bool | None = None,
@@ -87,7 +87,7 @@ class _BrainWithCancelCheck:
         self.received_cancel_check = cancel_check
         if cancel_check is not None:
             cancel_check()
-        return BrainGenerationResult(text="OK", tier=BrainTier.STANDARD, model_used="mock")
+        return BrainGenerationResult(text="OK", tier=BrainTier.PAID, model_used="mock")
 
 
 def test_gateway_cancels_inside_ask_via_on_action_without_text_fallback() -> None:
@@ -98,7 +98,7 @@ def test_gateway_cancels_inside_ask_via_on_action_without_text_fallback() -> Non
         if cancelled.is_set():
             raise JobCancelledError("Sofort-Abbruch")
 
-    gateway = BrainResearchGateway(brain=brain, tier="standard", cancel_check=_check)
+    gateway = BrainResearchGateway(brain=brain, tier="paid", cancel_check=_check)
     with pytest.raises(JobCancelledError):
         gateway.generate_grounded("Testfrage", "System")
 
@@ -112,7 +112,7 @@ def test_gateway_forwards_cancel_check_only_when_supported() -> None:
     def _check() -> None:
         called["count"] += 1
 
-    gateway = BrainResearchGateway(brain=brain, tier="fast", cancel_check=_check)
+    gateway = BrainResearchGateway(brain=brain, tier="free", cancel_check=_check)
     res = gateway.generate_grounded("Testfrage", "System")
     assert res.text == "OK"
     assert callable(brain.received_cancel_check)
@@ -122,7 +122,7 @@ def test_gateway_forwards_cancel_check_only_when_supported() -> None:
 def test_subtopic_runner_exits_promptly_on_cancel_without_waiting_for_slow_sibling() -> None:
     repo = SqlResearchRepository(SqliteExecutor(":memory:"))
     repo.initialize_schema()
-    job = repo.create_job(ResearchRequest(topic="Schneller Abbruch", depth=ResearchDepth.FAST))
+    job = repo.create_job(ResearchRequest(topic="Schneller Abbruch", depth=ResearchDepth.FREE))
     repo.claim_job(job.id, worker_id="w-cancel")
     plan = ResearchPlan(
         normalized_title="Abbruch Plan",
@@ -132,7 +132,7 @@ def test_subtopic_runner_exits_promptly_on_cancel_without_waiting_for_slow_sibli
             SubTopicPlan(index=2, title="Langsamer Nachbar", guiding_question="Q2"),
         ],
     )
-    profile = DepthProfile(depth=ResearchDepth.FAST, label="Fast", subtopic_count=2, parallel_subtopics=2)
+    profile = DepthProfile(depth=ResearchDepth.FREE, label="Free", subtopic_count=2, parallel_subtopics=2)
 
     class _CancelVsSlowGateway:
         def generate_grounded(
@@ -170,7 +170,7 @@ def test_orchestrator_background_watcher_detects_db_cancellation_and_fires_remot
     monkeypatch.setattr("src.research.orchestrator.CANCEL_WATCH_INTERVAL_SECONDS", 0.03)
     repo = SqlResearchRepository(SqliteExecutor(":memory:"))
     repo.initialize_schema()
-    job = repo.create_job(ResearchRequest(topic="Watcher Test", depth=ResearchDepth.FAST))
+    job = repo.create_job(ResearchRequest(topic="Watcher Test", depth=ResearchDepth.FREE))
     remote_cancelled: list[str] = []
     watcher_triggered = threading.Event()
 
@@ -212,7 +212,7 @@ def test_cli_worker_skips_cancelled_job_without_connecting_ai_brain(
     settings = AppSettings(sqlite_path=str(db_file))
     repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
     repo.initialize_schema()
-    job = repo.create_job(ResearchRequest(topic="Bereits gestoppt", depth=ResearchDepth.DEEP))
+    job = repo.create_job(ResearchRequest(topic="Bereits gestoppt", depth=ResearchDepth.PAID))
     repo.request_cancellation(job.id)
     repo.close()
 

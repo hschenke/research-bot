@@ -41,7 +41,7 @@ def test_synthesizer_prompts_inject_top_x_table_mandate() -> None:
     job = ResearchJob(
         id="job-top-x-1",
         topic="Top 10 Vektor-Datenbanken",
-        depth=ResearchDepth.STANDARD,
+        depth=ResearchDepth.PAID,
         report_format="compact",
     )
     plan = ResearchPlan(
@@ -56,7 +56,7 @@ def test_synthesizer_prompts_inject_top_x_table_mandate() -> None:
             )
         ],
     )
-    profile = cfg.get_depth_profile(ResearchDepth.STANDARD)
+    profile = cfg.get_depth_profile(ResearchDepth.PAID)
     _sys, user, _omit = _build_synthesis_prompts(
         job=job,
         plan=plan,

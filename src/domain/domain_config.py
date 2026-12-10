@@ -48,7 +48,7 @@ class ReportFormatPreset(BaseModel):
 
 
 class DepthProfileConfig(BaseModel):
-    """Editierbares Profil eines Recherche-Modus (`fast`, `standard`, `deep`)."""
+    """Editierbares Profil eines Recherche-Modus (`free`, `paid`)."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -122,7 +122,7 @@ class DomainConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     default_language: str = Field(default="de", pattern=r"^(de|en)$")
-    default_depth: ResearchDepth = Field(default=ResearchDepth.STANDARD)
+    default_depth: ResearchDepth = Field(default=ResearchDepth.FREE)
     default_report_format: str = Field(default="compact", min_length=1, max_length=40)
     max_concurrent_local_jobs: int = Field(default=4, ge=1, le=16)
     stale_job_timeout_minutes: int = Field(default=5, ge=1, le=180)

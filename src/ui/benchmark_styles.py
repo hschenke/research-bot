@@ -1,4 +1,4 @@
-"""Statisches Designsystem für die 3-Modi-Benchmark-Seite (Gemini Frontend Design)."""
+"""Statisches Designsystem für die 2-Modi-Benchmark-Seite (`Free` vs. `Paid`)."""
 
 from __future__ import annotations
 
@@ -13,15 +13,12 @@ _BENCHMARK_CSS = """
       --bm-border: #e2e8f0;
       --bm-ink: #0f172a;
       --bm-ink-muted: #475569;
-      --bm-fast-accent: #0f766e;
-      --bm-fast-bar: #14b8a6;
-      --bm-fast-tint: #f0fdfa;
-      --bm-standard-accent: #1d4ed8;
-      --bm-standard-bar: #2563eb;
-      --bm-standard-tint: #eff6ff;
-      --bm-deep-accent: #4338ca;
-      --bm-deep-bar: #4f46e5;
-      --bm-deep-tint: #eef2ff;
+      --bm-free-accent: #0f766e;
+      --bm-free-bar: #14b8a6;
+      --bm-free-tint: #f0fdfa;
+      --bm-paid-accent: #1d4ed8;
+      --bm-paid-bar: #2563eb;
+      --bm-paid-tint: #eff6ff;
       --bm-text-heading: 1.125rem;
       --bm-text-body: 0.9375rem;
       --bm-text-sm: 0.8125rem;
@@ -61,7 +58,7 @@ _BENCHMARK_CSS = """
 
   .bm-mode-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 1rem;
       margin: 0.75rem 0 1.25rem 0;
   }
@@ -78,9 +75,8 @@ _BENCHMARK_CSS = """
   .bm-mode-col:hover {
       transform: translateY(-1px);
   }
-  .bm-mode-fast { border-top-color: var(--bm-fast-bar); }
-  .bm-mode-standard { border-top-color: var(--bm-standard-bar); }
-  .bm-mode-deep { border-top-color: var(--bm-deep-bar); }
+  .bm-mode-free { border-top-color: var(--bm-free-bar); }
+  .bm-mode-paid { border-top-color: var(--bm-paid-bar); }
 
   .bm-mode-head {
       display: flex;
@@ -99,9 +95,8 @@ _BENCHMARK_CSS = """
       font-size: var(--bm-text-sm);
       font-weight: 600;
   }
-  .bm-mode-fast .bm-mode-status { color: var(--bm-fast-accent); }
-  .bm-mode-standard .bm-mode-status { color: var(--bm-standard-accent); }
-  .bm-mode-deep .bm-mode-status { color: var(--bm-deep-accent); }
+  .bm-mode-free .bm-mode-status { color: var(--bm-free-accent); }
+  .bm-mode-paid .bm-mode-status { color: var(--bm-paid-accent); }
 
   .bm-kv-row {
       display: flex;
@@ -145,9 +140,8 @@ _BENCHMARK_CSS = """
       border-radius: 999px;
       transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .bm-mode-fast .bm-bar-fill { background: var(--bm-fast-bar); }
-  .bm-mode-standard .bm-bar-fill { background: var(--bm-standard-bar); }
-  .bm-mode-deep .bm-bar-fill { background: var(--bm-deep-bar); }
+  .bm-mode-free .bm-bar-fill { background: var(--bm-free-bar); }
+  .bm-mode-paid .bm-bar-fill { background: var(--bm-paid-bar); }
 
   .bm-matrix-wrap {
       width: 100%;
@@ -185,21 +179,20 @@ _BENCHMARK_CSS = """
   }
   .bm-cell-best {
       font-weight: 700;
-      color: var(--bm-standard-accent);
+      color: var(--bm-paid-accent);
   }
 
   .bm-verdict-box {
       background: var(--bm-surface);
       border: 1px solid var(--bm-border);
-      border-left: 4px solid var(--bm-standard-bar);
+      border-left: 4px solid var(--bm-paid-bar);
       border-radius: 10px;
       padding: 1.15rem 1.25rem;
       margin: 0.65rem 0 1.25rem 0;
       font-family: 'Inter', sans-serif;
   }
-  .bm-verdict-fast { border-left-color: var(--bm-fast-bar); background: var(--bm-fast-tint); }
-  .bm-verdict-standard { border-left-color: var(--bm-standard-bar); background: var(--bm-standard-tint); }
-  .bm-verdict-deep { border-left-color: var(--bm-deep-bar); background: var(--bm-deep-tint); }
+  .bm-verdict-free { border-left-color: var(--bm-free-bar); background: var(--bm-free-tint); }
+  .bm-verdict-paid { border-left-color: var(--bm-paid-bar); background: var(--bm-paid-tint); }
 
   .bm-verdict-headline {
       font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
@@ -229,7 +222,7 @@ _BENCHMARK_CSS = """
 
   .bm-eval-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 0.9rem;
       margin-top: 0.75rem;
   }
@@ -267,7 +260,7 @@ _BENCHMARK_CSS = """
 
   .bm-domain-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 0.85rem;
       margin: 0.5rem 0 1.25rem 0;
   }
@@ -294,10 +287,10 @@ _BENCHMARK_CSS = """
       word-break: normal;
   }
 
-  /* Echte 3-Spalten-Darstellung für nebeneinander verglichene Berichte ohne Horizontal-Overflow */
+  /* Echte 2-Spalten-Darstellung für nebeneinander verglichene Berichte ohne Horizontal-Overflow */
   div[data-testid="stHorizontalBlock"]:has(.bm-report-pane) {
       display: grid !important;
-      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
       gap: 1rem !important;
       align-items: start !important;
   }

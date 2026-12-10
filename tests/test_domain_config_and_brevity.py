@@ -63,6 +63,10 @@ class _RecordingConciseLLM:
                     ],
                 }
             )
+        if "enrichment_queries" in fields:
+            return schema_cls.model_validate(
+                {"missing_details_summary": "", "enrichment_queries": []}
+            )
         if self.fail_synthesis:
             raise LLMProviderError("429 quota exceeded")
         return schema_cls.model_validate(
@@ -102,12 +106,12 @@ class TestConciseReportsAndListMode:
             ResearchRequest(
                 topic="Beste Badeseen in Bayern",
                 focus_instructions="Bitte wirklich nur eine knappe Liste ohne langes Gelaber!",
-                depth=ResearchDepth.STANDARD,
+                depth=ResearchDepth.PAID,
                 report_format="compact",
             )
         )
         cfg = repo.get_domain_config()
-        profile = cfg.get_depth_profile(ResearchDepth.STANDARD)
+        profile = cfg.get_depth_profile(ResearchDepth.PAID)
         assert resolve_max_subtopics(job, profile, cfg) == 2
 
         report = ResearchOrchestrator(AppSettings(), repo, llm).execute_job(job.id)
@@ -134,7 +138,7 @@ class TestConciseReportsAndListMode:
         job = repo.create_job(
             ResearchRequest(
                 topic="Top 3 Badeseen – kurze Liste",
-                depth=ResearchDepth.FAST,
+                depth=ResearchDepth.FREE,
                 report_format="list",
             )
         )
@@ -170,7 +174,7 @@ class TestEditableDomainConfigPersistenceAndSecurity:
         assert repo.get_domain_config().style.sources_heading_de == "## Meine Custom-Quellen"
 
         llm = _RecordingConciseLLM()
-        job = repo.create_job(ResearchRequest(topic="Test Custom Fachlogik", depth=ResearchDepth.FAST))
+        job = repo.create_job(ResearchRequest(topic="Test Custom Fachlogik", depth=ResearchDepth.FREE))
         report = ResearchOrchestrator(AppSettings(), repo, llm).execute_job(job.id)
         assert report is not None
         assert "## Meine Custom-Quellen" in report.content_markdown
@@ -196,32 +200,28 @@ class TestEditableDomainConfigPersistenceAndSecurity:
             parse_and_validate_domain_yaml("a: " + ("x" * 120_000))
 
 
-def test_depth_profiles_scale_cleanly_for_fast_standard_and_deep() -> None:
+def test_depth_profiles_scale_cleanly_for_free_and_paid() -> None:
     cfg = load_default_domain_config()
-    assert list(ResearchDepth) == [ResearchDepth.FAST, ResearchDepth.STANDARD, ResearchDepth.DEEP]
+    assert list(ResearchDepth) == [ResearchDepth.FREE, ResearchDepth.PAID]
+    assert cfg.default_depth == ResearchDepth.FREE
     assert cfg.report_formats["compact"].label == "⚡ Compact"
     assert "model_routing" not in dump_domain_config_yaml(cfg)
     assert "available_models" not in dump_domain_config_yaml(cfg)
     assert "single_pass" not in DepthProfile.__dataclass_fields__
     assert "followup_rounds" not in DepthProfileConfig.model_fields
 
-    fast = cfg.get_depth_profile(ResearchDepth.FAST)
-    standard = cfg.get_depth_profile(ResearchDepth.STANDARD)
-    deep = cfg.get_depth_profile(ResearchDepth.DEEP)
+    free = cfg.get_depth_profile(ResearchDepth.FREE)
+    paid = cfg.get_depth_profile(ResearchDepth.PAID)
 
-    assert fast.subtopic_count < standard.subtopic_count < deep.subtopic_count
-    assert fast.max_enrichment_queries == 0
-    assert standard.max_enrichment_queries == 5
-    assert deep.max_enrichment_queries == 8
-    assert fast.enable_deep_baseline is False
-    assert standard.enable_deep_baseline is False
-    assert deep.enable_deep_baseline is True
-    assert deep.deep_detail_mode is True
+    assert free.subtopic_count < paid.subtopic_count
+    assert free.max_enrichment_queries == 2
+    assert paid.max_enrichment_queries == 5
+    assert free.enable_deep_baseline is False
+    assert paid.enable_deep_baseline is False
 
     for depth, expected_min, expected_max in (
-        (ResearchDepth.FAST, 1, 3),
-        (ResearchDepth.STANDARD, 4, 5),
-        (ResearchDepth.DEEP, 5, 7),
+        (ResearchDepth.FREE, 3, 4),
+        (ResearchDepth.PAID, 4, 5),
     ):
         job = ResearchJob(id=f"j_{depth.value}", topic="QKD", depth=depth, report_format="compact", language="de")
         prof = cfg.get_depth_profile(depth)
@@ -239,7 +239,7 @@ def test_web_app_rules_tab_saves_resets_and_recovers_stale_jobs(tmp_path: Path) 
     repo = SqlResearchRepository(executor)
     repo.initialize_schema()
 
-    stale_job = repo.create_job(ResearchRequest(topic="Verwaister Deep-Job", depth=ResearchDepth.DEEP))
+    stale_job = repo.create_job(ResearchRequest(topic="Verwaister Paid-Job", depth=ResearchDepth.PAID))
     assert repo.claim_job(stale_job.id, worker_id="dead-worker") is True
     old_hb = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
     executor.execute("UPDATE research_jobs SET heartbeat_at = ? WHERE id = ?", (old_hb, stale_job.id))
@@ -266,7 +266,7 @@ def test_web_app_rules_tab_saves_resets_and_recovers_stale_jobs(tmp_path: Path) 
         assert len([i for i in at.text_input if "E-Mail" in i.label]) == 0
 
         depth_box = [sb for sb in at.selectbox if sb.label == "⚡ Modus"][0]
-        assert list(depth_box.options) == ["⚡ Fast", "🔎 Standard", "🧠 Deep"]
+        assert list(depth_box.options) == ["🆓 Free", "💎 Paid"]
 
         at.button(key="sidebar_nav_rules").click().run()
         assert not at.exception
@@ -288,6 +288,6 @@ def test_web_app_rules_tab_saves_resets_and_recovers_stale_jobs(tmp_path: Path) 
 
         at.button(key="btn_recover_stale_jobs").click().run()
         assert not at.exception
-        assert dispatched == [(stale_job.id, ResearchDepth.DEEP)]
+        assert dispatched == [(stale_job.id, ResearchDepth.PAID)]
 
     repo.close()

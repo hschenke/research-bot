@@ -74,6 +74,16 @@ def _parse_enum(enum_cls: Any, raw_value: str, fallback: Any) -> Any:
     return fallback
 
 
+def _parse_depth_with_legacy(raw_value: str, fallback: ResearchDepth) -> ResearchDepth:
+    """Konvertiert einen Modus-String inkl. Legacy-Namen (`fast`/`standard`/`deep`) in `ResearchDepth`."""
+    cleaned = raw_value.strip().lower()
+    if cleaned in {"free", "fast", "quick"}:
+        return ResearchDepth.FREE
+    if cleaned in {"paid", "standard", "deep", "exhaustive"}:
+        return ResearchDepth.PAID
+    return fallback
+
+
 @dataclass(frozen=True)
 class AppSettings:
     """
@@ -105,7 +115,7 @@ class AppSettings:
     app_password: str = field(default="", repr=False)
     streamlit_app_url: str = ""
     default_language: str = "de"
-    default_depth: ResearchDepth = ResearchDepth.STANDARD
+    default_depth: ResearchDepth = ResearchDepth.FREE
 
     @property
     def has_turso_configured(self) -> bool:
@@ -180,9 +190,8 @@ def load_app_settings(yaml_path: Path | None = None) -> AppSettings:
         app_password=get_secret_or_env("APP_PASSWORD"),
         streamlit_app_url=get_secret_or_env("STREAMLIT_APP_URL").rstrip("/"),
         default_language=str(yaml_cfg.get("default_language", "de")),
-        default_depth=_parse_enum(
-            ResearchDepth,
-            str(yaml_cfg.get("default_depth", "standard")),
-            ResearchDepth.STANDARD,
+        default_depth=_parse_depth_with_legacy(
+            str(yaml_cfg.get("default_depth", "free")),
+            ResearchDepth.FREE,
         ),
     )

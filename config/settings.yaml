@@ -1,8 +1,8 @@
 # Zentrale Fachlogik-, Prompt- und Anwendungskonfiguration für Research-Bot (100 % AI-Brain).
-# Die 3 Modi (`fast`, `standard`, `deep`) steuern 1:1 Recherche-Umfang und AI-Brain-Tier.
+# Die 2 Modi (`free`, `paid`) steuern 1:1 Recherche-Umfang und AI-Brain-Tier.
 
 default_language: "de"
-default_depth: "standard"
+default_depth: "free"
 default_report_format: "compact"
 max_concurrent_local_jobs: 4
 stale_job_timeout_minutes: 5
@@ -79,17 +79,17 @@ report_formats:
     omit_wrapper_sections: false
 
 depth_profiles:
-  fast:
-    label: "⚡ Fast"
-    subtopic_count: 3
-    target_word_range: "200–400 Wörter"
-    max_subtopic_bullets: 5
+  free:
+    label: "🆓 Free"
+    subtopic_count: 4
+    target_word_range: "350–650 Wörter"
+    max_subtopic_bullets: 6
     parallel_subtopics: 3
-    max_enrichment_queries: 0
+    max_enrichment_queries: 2
     enable_deep_baseline: false
     deep_detail_mode: false
-  standard:
-    label: "🔎 Standard"
+  paid:
+    label: "💎 Paid"
     subtopic_count: 5
     target_word_range: "550–950 Wörter"
     max_subtopic_bullets: 8
@@ -97,15 +97,6 @@ depth_profiles:
     max_enrichment_queries: 5
     enable_deep_baseline: false
     deep_detail_mode: false
-  deep:
-    label: "🧠 Deep"
-    subtopic_count: 7
-    target_word_range: "1.100–2.000 Wörter"
-    max_subtopic_bullets: 10
-    parallel_subtopics: 3
-    max_enrichment_queries: 8
-    enable_deep_baseline: true
-    deep_detail_mode: true
 
 prompts:
   planner_system_prompt: |-

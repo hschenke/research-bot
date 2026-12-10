@@ -69,8 +69,8 @@ def render_new_research_view(
                 index=default_depth_idx,
                 format_func=lambda d: cfg.get_depth_profile(d).label,
                 help=(
-                    "Steuert Recherche-Tiefe und AI-Brain Tier 1:1 (Fast / Standard / Deep). "
-                    "Hybride Free+Paid-Modelle werden automatisch je nach Dashboard-Verbrauch eingemischt."
+                    "Steuert Recherche-Tiefe und AI-Brain Tier 1:1: "
+                    "Free (strikt $0 Free-Only) oder Paid (Dual-Slot Free+Paid Hybrid + Smart-Merge)."
                 ),
             )
         with col_lang:

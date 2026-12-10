@@ -1,4 +1,4 @@
-"""Schlanke AI-Brain-Gateway-Schicht: 1:1 Tier-Verschmelzung (`fast`/`standard`/`deep`) mit hybrider Free+Paid-Mischung."""
+"""Schlanke AI-Brain-Gateway-Schicht: 1:1 Tier-Verschmelzung (`free`/`paid`) über das zentrale AI-Brain."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ class ResearchLLMGateway(Protocol):
 def create_research_gateway(
     *,
     brain: Any | None = None,
-    tier: str = "standard",
+    tier: str = "free",
     cancel_check: Callable[[], None] | None = None,
     on_action: Callable[[str], None] | None = None,
     language: str = "de",
@@ -103,7 +103,7 @@ class BrainResearchGateway:
         self,
         *,
         brain: Any | None = None,
-        tier: str = "standard",
+        tier: str = "free",
         cancel_check: Callable[[], None] | None = None,
         on_action: Callable[[str], None] | None = None,
         language: str = "de",

@@ -214,11 +214,10 @@ class ResearchRepository(ABC):
         focus_instructions: str,
         report_format: str,
         language: str,
-        fast_job_id: str,
-        standard_job_id: str,
-        deep_job_id: str,
+        free_job_id: str,
+        paid_job_id: str,
     ) -> BenchmarkRun:
-        """Erstellt einen neuen 3-Modi-Benchmark-Lauf."""
+        """Erstellt einen neuen 2-Modi-Benchmark-Lauf (`Free` vs. `Paid`)."""
         raise NotImplementedError
 
     def get_benchmark_run(self, run_id: str) -> BenchmarkRun | None:
@@ -227,7 +226,7 @@ class ResearchRepository(ABC):
         return None
 
     def list_benchmark_runs(self, limit: int = 30) -> list[BenchmarkRun]:
-        """Listet vorhandene 3-Modi-Benchmark-Läufe absteigend auf."""
+        """Listet vorhandene 2-Modi-Benchmark-Läufe absteigend auf."""
         _ = limit
         return []
 

@@ -29,11 +29,10 @@ class JobPhase(StrEnum):
 
 
 class ResearchDepth(StrEnum):
-    """Recherche-Modus – entspricht 1:1 dem AI-Brain-Tier (`fast`, `standard`, `deep`)."""
+    """Recherche-Modus – entspricht 1:1 dem AI-Brain-Tier (`free`, `paid`)."""
 
-    FAST = "fast"
-    STANDARD = "standard"
-    DEEP = "deep"
+    FREE = "free"
+    PAID = "paid"
 
 
 class WorkerMode(StrEnum):

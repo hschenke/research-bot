@@ -1,4 +1,4 @@
-"""Tab 4: Benchmark-Testseite für parallele 3-Modi-Läufe (Fast, Standard, Deep) und Ergebnisvergleich."""
+"""Tab 4: Benchmark-Testseite für parallele 2-Modi-Läufe (`Free` vs. `Paid`) und Ergebnisvergleich."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from src.domain.exceptions import InputValidationError, ResearchBotError
 from src.domain.models import ResearchJob, ResearchReport
 from src.research.benchmark_launcher import (
     delete_benchmark_run_and_jobs,
-    launch_three_mode_benchmark,
+    launch_two_mode_benchmark,
     stop_benchmark_run,
 )
 from src.research.brain_client import is_ai_brain_configured
@@ -46,7 +46,7 @@ def render_benchmark_view(
     role: AuthRole,
     domain_config: DomainConfig | None = None,
 ) -> None:
-    """Rendert die 3-Modi-Benchmark-Seite mit Startformular, Live-Fortschritt und Direktvergleich."""
+    """Rendert die 2-Modi-Benchmark-Seite (`Free` vs. `Paid`) mit Startformular, Live-Fortschritt und Direktvergleich."""
     cfg = domain_config or repository.get_domain_config() or load_default_domain_config()
     render_benchmark_header()
 
@@ -55,7 +55,7 @@ def render_benchmark_view(
 
     runs = repository.list_benchmark_runs(limit=30)
     if not runs:
-        st.info("Noch kein 3-Modi-Benchmark gestartet. Oben ein Thema eingeben, um Fast, Standard und Deep zu vergleichen.")
+        st.info("Noch kein 2-Modi-Benchmark gestartet. Oben ein Thema eingeben, um Free und Paid direkt zu vergleichen.")
         return
 
     selected_run = _render_run_selector(
@@ -106,7 +106,7 @@ def _render_launch_form(
 
     with st.form("benchmark_launch_form", clear_on_submit=False):
         topic = st.text_input(
-            "Test-Thema für alle 3 Modi *",
+            "Test-Thema für Free & Paid *",
             placeholder="z. B. Beste japanische Restaurants in Berlin Mitte",
             max_chars=300,
         )
@@ -134,7 +134,7 @@ def _render_launch_form(
                 key="bm_lang_select",
             )
         submitted = st.form_submit_button(
-            "Alle 3 Modi starten",
+            "Free & Paid starten",
             type="primary",
             width="stretch",
             disabled=not brain_ready,
@@ -144,7 +144,7 @@ def _render_launch_form(
         return
 
     try:
-        run, warnings = launch_three_mode_benchmark(
+        run, warnings = launch_two_mode_benchmark(
             settings=settings,
             repository=repository,
             topic=topic,
@@ -230,7 +230,7 @@ def _render_live_benchmark_fragment(
     role: AuthRole,
     cfg: DomainConfig,
 ) -> None:
-    """Aktualisiert laufende 3-Modi-Benchmarks automatisch alle 3 Sekunden bis zum Abschluss."""
+    """Aktualisiert laufende 2-Modi-Benchmarks automatisch alle 3 Sekunden bis zum Abschluss."""
     JobDispatcher(settings).auto_recover_stale_jobs(repository)
     jobs_by_depth, reports_by_depth, summary = _load_run_state(repository, run)
     if not summary.any_active:
@@ -335,7 +335,7 @@ def _generate_and_save_verdict(
         depth: rep for depth, rep in reports_by_depth.items() if rep is not None
     }
     try:
-        with st.spinner("AI-Brain vergleicht alle drei Berichte..."):
+        with st.spinner("AI-Brain vergleicht beide Berichte (Free vs. Paid)..."):
             verdict = evaluate_benchmark_with_ai_brain(run, completed_reports, summary)
         repository.save_benchmark_verdict(run.id, verdict)
         st.rerun()

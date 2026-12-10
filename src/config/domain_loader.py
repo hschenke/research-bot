@@ -98,25 +98,41 @@ def _diff_nested_dicts(base: dict[str, Any], custom: dict[str, Any]) -> dict[str
     return diff
 
 
+_LEGACY_DEPTH_TO_CURRENT: dict[str, str] = {
+    "free": "free",
+    "fast": "free",
+    "quick": "free",
+    "paid": "paid",
+    "standard": "paid",
+    "deep": "paid",
+    "exhaustive": "paid",
+}
+
+
 def sanitize_legacy_overrides(overrides: dict[str, Any]) -> dict[str, Any]:
-    """Bereinigt veraltete Konfigurationsschlüssel (`quick`→`fast`, `exhaustive`→`deep`, Legacy-Keys)."""
+    """Bereinigt veraltete Konfigurationsschlüssel (`fast`/`quick`→`free`, `standard`/`deep`/`exhaustive`→`paid`)."""
     cleaned = {k: v for k, v in overrides.items() if k not in _LEGACY_ROOT_KEYS}
     raw_default_depth = str(cleaned.get("default_depth") or "").strip().lower()
-    if raw_default_depth == "exhaustive":
-        cleaned["default_depth"] = "deep"
-    elif raw_default_depth == "quick":
-        cleaned["default_depth"] = "fast"
+    if raw_default_depth in _LEGACY_DEPTH_TO_CURRENT:
+        cleaned["default_depth"] = _LEGACY_DEPTH_TO_CURRENT[raw_default_depth]
 
     raw_profiles = cleaned.get("depth_profiles")
     if isinstance(raw_profiles, dict):
         next_profiles: dict[str, Any] = {}
+        # Prioritätsreihenfolge: explizite neue Keys überschreiben Legacy-Keys nicht versehentlich.
+        priority = {"free": 3, "fast": 2, "quick": 1, "paid": 3, "standard": 2}
+        seen_priority: dict[str, int] = {}
         for depth_key, profile_val in raw_profiles.items():
             norm_key = str(depth_key).strip().lower()
-            if norm_key == "exhaustive":
+            if norm_key in {"deep", "exhaustive"}:
                 continue
-            target_key = "fast" if norm_key == "quick" else norm_key
-            if target_key in next_profiles and norm_key == "quick":
+            target_key = _LEGACY_DEPTH_TO_CURRENT.get(norm_key)
+            if not target_key:
                 continue
+            key_prio = priority.get(norm_key, 0)
+            if key_prio < seen_priority.get(target_key, -1):
+                continue
+            seen_priority[target_key] = key_prio
             if isinstance(profile_val, dict):
                 next_profiles[target_key] = {
                     k: v for k, v in profile_val.items() if k not in _LEGACY_DEPTH_KEYS

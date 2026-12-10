@@ -1,4 +1,4 @@
-"""Quantitative Kennzahlen-Analyse und qualitativer AI-Brain-Vergleich über alle 3 Modi."""
+"""Quantitative Kennzahlen-Analyse und qualitativer AI-Brain-Vergleich über beide Modi (`Free` vs. `Paid`)."""
 
 from __future__ import annotations
 
@@ -165,7 +165,7 @@ def build_comparison_summary(
     jobs_by_depth: dict[ResearchDepth, ResearchJob | None],
     reports_by_depth: dict[ResearchDepth, ResearchReport | None],
 ) -> ModeComparisonSummary:
-    """Aggregiert Kennzahlen, Bestwerte und Domain-Überschneidungen über alle 3 Modi."""
+    """Aggregiert Kennzahlen, Bestwerte und Domain-Überschneidungen über beide Modi (`Free` & `Paid`)."""
     metrics_by_depth = {
         depth: compute_mode_metrics(depth, jobs_by_depth.get(depth), reports_by_depth.get(depth))
         for depth in BENCHMARK_DEPTHS
@@ -225,7 +225,7 @@ def evaluate_benchmark_with_ai_brain(
     *,
     gateway: ResearchLLMGateway | None = None,
 ) -> BenchmarkVerdict:
-    """Erstellt über das zentrale AI-Brain ein strukturiertes qualitatives Urteil aller 3 Modi."""
+    """Erstellt über das zentrale AI-Brain ein strukturiertes qualitatives Urteil beider Modi (`Free` vs. `Paid`)."""
     missing = [d.value for d in BENCHMARK_DEPTHS if d not in reports_by_depth]
     if missing:
         raise ValueError(f"Für den KI-Vergleich fehlen abgeschlossene Berichte für: {', '.join(missing)}")
@@ -233,7 +233,7 @@ def evaluate_benchmark_with_ai_brain(
     lang_label = "Deutsch" if run.language == "de" else "English"
     sys_instruction = (
         f"Du bist ein strenger, objektiver Research-Quality-Auditor. Antworte auf {lang_label}. "
-        "Bewerte die drei Berichte (fast, standard, deep) faktenbasiert hinsichtlich Detailtiefe, "
+        "Bewerte die beiden Berichte (free, paid) faktenbasiert hinsichtlich Detailtiefe, "
         "Quellenqualität, Struktur, konkreter Zahlen/Preise/Bewertungen und Preis-Zeit-Nutzen. "
         "Vermeide Floskeln, Fülltext und Gedankenstriche (keine Em-Dashes)."
     )
@@ -258,14 +258,14 @@ def evaluate_benchmark_with_ai_brain(
         + "\n\n".join(blocks)
         + "\n\nAufgabe:\n"
         "1. `headline`: Kurze, präzise Kernaussage des Vergleichs.\n"
-        "2. `recommended_mode`: Genau einer von `fast`, `standard`, `deep` als bester Gesamtsieger für dieses Thema.\n"
-        "3. `executive_comparison`: 2-3 prägnante Sätze zum direkten Qualitäts- und Geschwindigkeitsvergleich.\n"
-        "4. `key_differences`: 3-5 konkrete, beobachtete Unterschiede zwischen den drei Ausgaben.\n"
-        "5. `mode_evaluations`: Exakt 3 Einträge (`fast`, `standard`, `deep`) mit Score 1-10, 2-3 Stärken, 1-2 Schwächen und `best_use_case`."
+        "2. `recommended_mode`: Genau einer von `free` oder `paid` als bester Gesamtsieger für dieses Thema.\n"
+        "3. `executive_comparison`: 2-3 prägnante Sätze zum direkten Qualitäts-, Kosten- und Geschwindigkeitsvergleich.\n"
+        "4. `key_differences`: 3-5 konkrete, beobachtete Unterschiede zwischen beiden Ausgaben (`free` vs. `paid`).\n"
+        "5. `mode_evaluations`: Exakt 2 Einträge (`free`, `paid`) mit Score 1-10, 2-3 Stärken, 1-2 Schwächen und `best_use_case`."
     )
 
     owns_gateway = gateway is None
-    active_gw = gateway if gateway is not None else create_research_gateway(tier="standard", language=run.language)
+    active_gw = gateway if gateway is not None else create_research_gateway(tier="paid", language=run.language)
     try:
         return active_gw.generate_structured(
             prompt=prompt,

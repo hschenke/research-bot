@@ -1,4 +1,4 @@
-"""Wiederverwendbare UI-Komponenten für die 3-Modi-Benchmark-Vergleichsansicht."""
+"""Wiederverwendbare UI-Komponenten für die 2-Modi-Benchmark-Vergleichsansicht (`Free` vs. `Paid`)."""
 
 from __future__ import annotations
 
@@ -28,9 +28,8 @@ _STATUS_LABELS: dict[JobStatus, str] = {
 }
 
 _MODE_TITLES: dict[ResearchDepth, str] = {
-    ResearchDepth.FAST: "Fast",
-    ResearchDepth.STANDARD: "Standard",
-    ResearchDepth.DEEP: "Deep",
+    ResearchDepth.FREE: "Free",
+    ResearchDepth.PAID: "Paid",
 }
 
 
@@ -40,7 +39,7 @@ def render_benchmark_header() -> None:
         '<div class="bm-header">'
         '<h1 class="bm-title">AI-Brain Modus-Vergleich</h1>'
         '<p class="bm-subtitle">'
-        "Ein Thema gleichzeitig in Fast, Standard und Deep ausführen und Laufzeit, "
+        "Ein Thema gleichzeitig in Free ($0) und Paid ausführen und Laufzeit, "
         "Quellenabdeckung sowie Detailtiefe direkt vergleichen."
         "</p>"
         "</div>",
@@ -65,7 +64,7 @@ def render_mode_overview_cards(
     jobs_by_depth: dict[ResearchDepth, ResearchJob | None],
     cfg: DomainConfig,
 ) -> None:
-    """Rendert die drei gleichgewichteten Modus-Karten mit kompakten Kennzahlen und Balken."""
+    """Rendert die beiden gleichgewichteten Modus-Karten (`Free` & `Paid`) mit kompakten Kennzahlen."""
     _ = cfg
     max_words = max((m.word_count for m in summary.metrics_by_depth.values()), default=0)
     max_sources = max((m.source_count for m in summary.metrics_by_depth.values()), default=0)
@@ -141,7 +140,7 @@ def render_comparison_matrix(summary: ModeComparisonSummary, cfg: DomainConfig) 
     table_html = (
         '<div class="bm-matrix-wrap">'
         '<table class="bm-matrix">'
-        "<thead><tr><th>Kennzahl</th><th>Fast</th><th>Standard</th><th>Deep</th></tr></thead>"
+        "<thead><tr><th>Kennzahl</th><th>Free</th><th>Paid</th></tr></thead>"
         f"<tbody>{''.join(body_rows)}</tbody>"
         "</table></div>"
     )
@@ -152,14 +151,19 @@ def render_ai_verdict(verdict: BenchmarkVerdict) -> None:
     """Rendert die qualitative Bewertung durch das AI-Brain mit Scorecards pro Modus."""
     st.markdown('<h2 class="bm-section-title">AI-Brain Qualitätsurteil</h2>', unsafe_allow_html=True)
     rec = verdict.recommended_mode.strip().lower()
-    rec_css = rec if rec in {"fast", "standard", "deep"} else "standard"
+    rec_css = "free" if rec in {"free", "fast", "quick"} else "paid"
     rec_title = rec_css.capitalize()
 
     diffs_html = "".join(f"<li>{html.escape(item)}</li>" for item in verdict.key_differences)
     eval_cards: list[str] = []
     for item in verdict.mode_evaluations:
         mode_key = item.depth.strip().lower()
-        title = mode_key.capitalize() if mode_key in {"fast", "standard", "deep"} else item.depth
+        if mode_key in {"free", "fast", "quick"}:
+            title = "Free"
+        elif mode_key in {"paid", "standard", "deep", "exhaustive"}:
+            title = "Paid"
+        else:
+            title = item.depth
         strengths_li = "".join(f"<li>+ {html.escape(s)}</li>" for s in item.strengths)
         weaknesses_li = "".join(f"<li>- {html.escape(w)}</li>" for w in item.weaknesses)
         eval_cards.append(
@@ -187,9 +191,8 @@ def render_source_coverage(summary: ModeComparisonSummary) -> None:
     st.markdown('<h2 class="bm-section-title">Quellenabdeckung und Überschneidung</h2>', unsafe_allow_html=True)
     columns_data: list[tuple[str, list[str]]] = [
         ("Gemeinsam genutzt", summary.shared_domains),
-        ("Nur in Fast", summary.unique_domains_by_depth.get(ResearchDepth.FAST, [])),
-        ("Nur in Standard", summary.unique_domains_by_depth.get(ResearchDepth.STANDARD, [])),
-        ("Nur in Deep", summary.unique_domains_by_depth.get(ResearchDepth.DEEP, [])),
+        ("Nur in Free", summary.unique_domains_by_depth.get(ResearchDepth.FREE, [])),
+        ("Nur in Paid", summary.unique_domains_by_depth.get(ResearchDepth.PAID, [])),
     ]
     blocks: list[str] = ['<div class="bm-domain-grid">']
     for title, domains in columns_data:
@@ -260,15 +263,15 @@ def render_full_report_comparison(
     )
 
     if view_mode == "Einzelansicht":
-        tab_fast, tab_std, tab_deep = st.tabs(["Fast", "Standard", "Deep"])
-        for tab, depth in zip((tab_fast, tab_std, tab_deep), BENCHMARK_DEPTHS, strict=True):
+        tab_free, tab_paid = st.tabs(["Free", "Paid"])
+        for tab, depth in zip((tab_free, tab_paid), BENCHMARK_DEPTHS, strict=True):
             with tab:
                 _render_single_report_pane(
                     run.id, depth, reports_by_depth.get(depth), jobs_by_depth.get(depth)
                 )
         return
 
-    cols = st.columns(3, gap="medium")
+    cols = st.columns(2, gap="medium")
     for col, depth in zip(cols, BENCHMARK_DEPTHS, strict=True):
         with col:
             _render_single_report_pane(

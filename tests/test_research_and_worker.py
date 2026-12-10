@@ -86,6 +86,10 @@ class FakeLLMGateway:
                     ],
                 }
             )
+        if "enrichment_queries" in fields:
+            return schema_cls.model_validate(
+                {"missing_details_summary": "", "enrichment_queries": []}
+            )
         return schema_cls.model_validate(
             {
                 "report_title": "Gesamtdossier Festkörperbatterien",
@@ -133,7 +137,7 @@ class TestOrchestratorAndCheckpoints:
         job = repo.create_job(
             ResearchRequest(
                 topic="Festkörperbatterien",
-                depth=ResearchDepth.FAST,
+                depth=ResearchDepth.FREE,
                 notify_email="empfaenger@domain.de",
             )
         )
@@ -156,7 +160,7 @@ class TestOrchestratorAndCheckpoints:
         repo.initialize_schema()
         llm = FakeLLMGateway()
 
-        job = repo.create_job(ResearchRequest(topic="Marathon Thema", depth=ResearchDepth.FAST))
+        job = repo.create_job(ResearchRequest(topic="Marathon Thema", depth=ResearchDepth.FREE))
         plan = ResearchPlan(
             normalized_title="Marathon Plan",
             objective_summary="Drei Schritte",
@@ -186,7 +190,7 @@ class TestOrchestratorAndCheckpoints:
     def test_cooperative_cancellation_stops_running_job_cleanly(self) -> None:
         repo = SqlResearchRepository(SqliteExecutor(":memory:"))
         repo.initialize_schema()
-        job = repo.create_job(ResearchRequest(topic="Stopp Test", depth=ResearchDepth.FAST))
+        job = repo.create_job(ResearchRequest(topic="Stopp Test", depth=ResearchDepth.FREE))
 
         llm = FakeLLMGateway(on_step_hook=lambda: repo.request_cancellation(job.id))
         result = ResearchOrchestrator(AppSettings(), repo, llm).execute_job(job.id, worker_id="cancel-worker")
@@ -199,7 +203,7 @@ class TestOrchestratorAndCheckpoints:
     def test_orchestrator_auto_resumes_from_checkpoint_on_transient_503(self) -> None:
         repo = SqlResearchRepository(SqliteExecutor(":memory:"))
         repo.initialize_schema()
-        job = repo.create_job(ResearchRequest(topic="Auto-Resume Badestellen", depth=ResearchDepth.FAST))
+        job = repo.create_job(ResearchRequest(topic="Auto-Resume Badestellen", depth=ResearchDepth.FREE))
 
         flaky_state = {"failed_once": False}
 
@@ -277,7 +281,7 @@ class TestFormattingVerificationEmailAndWorker:
             job_id="job42",
             title="Test <script>alert(1)</script>",
             topic="Sicherheit",
-            depth=ResearchDepth.DEEP,
+            depth=ResearchDepth.PAID,
             language="de",
             executive_summary="Kurzfassung",
             key_takeaways=["Fakt 1"],
@@ -317,9 +321,9 @@ class TestFormattingVerificationEmailAndWorker:
         mock_runner = MagicMock()
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr("src.worker.dispatcher.get_shared_local_runner", lambda _s: mock_runner)
-            label = dispatcher.dispatch("job_fast_1", depth=ResearchDepth.FAST)
+            label = dispatcher.dispatch("job_free_1", depth=ResearchDepth.FREE)
             assert "Turbo-Worker" in label
-            mock_runner.submit_job.assert_called_once_with("job_fast_1")
+            mock_runner.submit_job.assert_called_once_with("job_free_1")
 
         gh = GitHubActionsDispatcher(cloud_settings)
         assert gh.cancel_workflow_for_worker("local-thread") is False

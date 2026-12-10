@@ -14,7 +14,16 @@ from src.security.sanitization import sanitize_display_url
 logger = logging.getLogger(__name__)
 
 BRAIN_CALLER_NAME: str = "Research-Bot"
-VALID_BRAIN_TIERS: tuple[str, ...] = ("fast", "standard", "deep")
+VALID_BRAIN_TIERS: tuple[str, ...] = ("free", "paid")
+_LEGACY_TIER_MAP: dict[str, str] = {
+    "free": "free",
+    "fast": "free",
+    "quick": "free",
+    "paid": "paid",
+    "standard": "paid",
+    "deep": "paid",
+    "exhaustive": "paid",
+}
 _QUOTA_KEYWORDS: tuple[str, ...] = (
     "429",
     "too_many_requests",
@@ -25,13 +34,9 @@ _QUOTA_KEYWORDS: tuple[str, ...] = (
 
 
 def normalize_brain_tier(raw_tier: str | None) -> str:
-    """Normalisiert einen Recherche-Modus auf das 1:1 passende AI-Brain-Tier (`fast`, `standard`, `deep`)."""
-    cleaned = str(raw_tier or "standard").strip().lower()
-    if cleaned == "quick":
-        return "fast"
-    if cleaned == "exhaustive":
-        return "deep"
-    return cleaned if cleaned in VALID_BRAIN_TIERS else "standard"
+    """Normalisiert einen Recherche-Modus auf das 1:1 passende AI-Brain-Tier (`free`, `paid`)."""
+    cleaned = str(raw_tier or "free").strip().lower()
+    return _LEGACY_TIER_MAP.get(cleaned, "free")
 
 
 def is_ai_brain_configured() -> bool:

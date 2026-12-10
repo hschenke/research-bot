@@ -1,4 +1,4 @@
-"""Tests für 3-Modi-Benchmark-Persistenz, Vergleichslogik, Launcher und Streamlit-UI."""
+"""Tests für 2-Modi-Benchmark-Persistenz (`Free` vs. `Paid`), Vergleichslogik, Launcher und Streamlit-UI."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from src.domain.exceptions import DispatchError
 from src.domain.models import ResearchReport, ResearchRequest, SourceCitation
 from src.research.benchmark_launcher import (
     delete_benchmark_run_and_jobs,
-    launch_three_mode_benchmark,
+    launch_two_mode_benchmark,
 )
 from src.research.mode_comparator import (
     build_comparison_summary,
@@ -48,35 +48,27 @@ class _FakeVerdictGateway:
         _ = system_instruction
         self.prompts.append(prompt)
         verdict = BenchmarkVerdict(
-            headline="Deep liefert die höchste Faktendichte, Standard das beste Verhältnis.",
-            recommended_mode="standard",
-            executive_comparison="Standard deckt fast alle Kernfakten in einem Drittel der Zeit von Deep ab.",
+            headline="Paid liefert die höchste Faktendichte, Free den kostenlosen Schnellüberblick.",
+            recommended_mode="paid",
+            executive_comparison="Paid ergänzt Preise und zusätzliche Primärquellen, während Free bei $0 bleibt.",
             key_differences=[
-                "Fast nennt 3 Einträge ohne Preisspannen.",
-                "Standard ergänzt Preise in EUR und Bewertungen.",
-                "Deep prüft zusätzliche Primärquellen und Öffnungszeiten.",
+                "Free nennt Kernfakten komplett kostenfrei.",
+                "Paid ergänzt zusätzliche Preise in EUR und Bewertungen.",
             ],
             mode_evaluations=[
                 ModeEvaluationItem(
-                    depth="fast",
+                    depth="free",
                     score=7,
-                    strengths=["Sehr schnelle Antwortzeit", "Kompakte Übersicht"],
+                    strengths=["Strikt $0 Free-Only", "Kompakte Übersicht"],
                     weaknesses=["Weniger Preisdetails"],
-                    best_use_case="Schneller Erstüberblick",
+                    best_use_case="Kostenloser Erstüberblick",
                 ),
                 ModeEvaluationItem(
-                    depth="standard",
+                    depth="paid",
                     score=9,
-                    strengths=["Ausgewogene Detailtiefe", "Gute Quellenbreite"],
-                    weaknesses=["Etwas längere Laufzeit als Fast"],
-                    best_use_case="Alltägliche Kauf- und Ortsentscheidungen",
-                ),
-                ModeEvaluationItem(
-                    depth="deep",
-                    score=9,
-                    strengths=["Höchste Quellenabdeckung", "Sehr präzise Zahlen"],
-                    weaknesses=["Deutlich höhere Laufzeit"],
-                    best_use_case="Gründliche Fachanalysen",
+                    strengths=["Höhere Quellenabdeckung", "Präzise Zahlen & Preise"],
+                    weaknesses=["Verbraucht Paid-Budget"],
+                    best_use_case="Gründliche Kauf- und Ortsentscheidungen",
                 ),
             ],
         )
@@ -114,25 +106,24 @@ def test_benchmark_store_crud_and_verdict_persistence() -> None:
         focus_instructions="Preise und Bewertungen",
         report_format="compact",
         language="de",
-        fast_job_id="j_fast",
-        standard_job_id="j_std",
-        deep_job_id="j_deep",
+        free_job_id="j_free",
+        paid_job_id="j_paid",
     )
     loaded = repo.get_benchmark_run(run.id)
     assert loaded is not None
     assert loaded.topic == "Top Kaffeeröstereien Berlin"
-    assert loaded.job_id_for_depth(ResearchDepth.DEEP) == "j_deep"
+    assert loaded.job_id_for_depth(ResearchDepth.FREE) == "j_free"
+    assert loaded.job_id_for_depth(ResearchDepth.PAID) == "j_paid"
     assert len(repo.list_benchmark_runs()) == 1
 
     verdict = BenchmarkVerdict(
-        headline="Standard gewinnt",
-        recommended_mode="standard",
-        executive_comparison="Klarer Sieger beim Kosten-Nutzen-Verhältnis.",
-        key_differences=["Mehr Preise in Standard"],
+        headline="Paid gewinnt",
+        recommended_mode="paid",
+        executive_comparison="Klarer Sieger bei Detailtiefe und Quellenbreite.",
+        key_differences=["Mehr Preise in Paid"],
         mode_evaluations=[
-            ModeEvaluationItem(depth="fast", score=6, strengths=["Schnell"], weaknesses=["Knapp"], best_use_case="Kurzcheck"),
-            ModeEvaluationItem(depth="standard", score=9, strengths=["Präzise"], weaknesses=["Mittel"], best_use_case="Alltag"),
-            ModeEvaluationItem(depth="deep", score=9, strengths=["Tief"], weaknesses=["Langsam"], best_use_case="Analyse"),
+            ModeEvaluationItem(depth="free", score=7, strengths=["$0 Free"], weaknesses=["Knapper"], best_use_case="Kurzcheck"),
+            ModeEvaluationItem(depth="paid", score=9, strengths=["Präzise"], weaknesses=["Paid-Budget"], best_use_case="Alltag & Analyse"),
         ],
     )
     repo.save_benchmark_verdict(run.id, verdict)
@@ -140,7 +131,7 @@ def test_benchmark_store_crud_and_verdict_persistence() -> None:
     assert reloaded is not None
     parsed = parse_benchmark_verdict(reloaded.ai_verdict_json)
     assert parsed is not None
-    assert parsed.recommended_mode == "standard"
+    assert parsed.recommended_mode == "paid"
 
     assert repo.delete_benchmark_run(run.id) is True
     assert repo.get_benchmark_run(run.id) is None
@@ -158,17 +149,11 @@ def test_mode_comparator_computes_metrics_domains_and_winners() -> None:
     for d, job in jobs.items():
         repo.claim_job(job.id, worker_id=f"w-{d.value}")
 
-    fast_md = (
+    free_md = (
         "## Übersicht\n\n| See | Bewertung | Preis |\n| --- | --- | --- |\n"
         "| [Tegernsee](https://tegernsee.de) | 4,7 ★ | 5 € |\n"
     )
-    std_md = (
-        "## Vergleich\n\n| See | Bewertung | Preis |\n| --- | --- | --- |\n"
-        "| [Tegernsee](https://tegernsee.de) | 4,7 ★ | 5 € |\n"
-        "| [Walchensee](https://walchensee.de) | 4,8 ★ | 0 € |\n\n"
-        "## Details\nMehr Informationen und 25 km Anfahrt.\n"
-    )
-    deep_md = (
+    paid_md = (
         "## Vollanalyse\n\n| See | Bewertung | Preis |\n| --- | --- | --- |\n"
         "| [Tegernsee](https://tegernsee.de) | 4,7 ★ | 5 € |\n"
         "| [Walchensee](https://walchensee.de) | 4,8 ★ | 0 € |\n"
@@ -177,25 +162,18 @@ def test_mode_comparator_computes_metrics_domains_and_winners() -> None:
     )
 
     reports = {
-        ResearchDepth.FAST: _sample_report(
-            jobs[ResearchDepth.FAST].id,
-            ResearchDepth.FAST,
+        ResearchDepth.FREE: _sample_report(
+            jobs[ResearchDepth.FREE].id,
+            ResearchDepth.FREE,
             duration=12,
-            markdown=fast_md,
-            urls=["https://www.tegernsee.de/info"],
+            markdown=free_md,
+            urls=["https://www.tegernsee.de/info", "https://bayern.de/seen"],
         ),
-        ResearchDepth.STANDARD: _sample_report(
-            jobs[ResearchDepth.STANDARD].id,
-            ResearchDepth.STANDARD,
+        ResearchDepth.PAID: _sample_report(
+            jobs[ResearchDepth.PAID].id,
+            ResearchDepth.PAID,
             duration=34,
-            markdown=std_md,
-            urls=["https://tegernsee.de/bad", "https://walchensee.de"],
-        ),
-        ResearchDepth.DEEP: _sample_report(
-            jobs[ResearchDepth.DEEP].id,
-            ResearchDepth.DEEP,
-            duration=85,
-            markdown=deep_md,
+            markdown=paid_md,
             urls=["https://tegernsee.de/test", "https://eibsee.de", "https://adac.de/seen"],
         ),
     }
@@ -203,40 +181,40 @@ def test_mode_comparator_computes_metrics_domains_and_winners() -> None:
         repo.mark_job_completed(jobs[d].id, rep)
 
     refreshed_jobs = {d: repo.get_job(jobs[d].id) for d in BENCHMARK_DEPTHS}
-    m_deep = compute_mode_metrics(ResearchDepth.DEEP, refreshed_jobs[ResearchDepth.DEEP], reports[ResearchDepth.DEEP])
-    assert m_deep.table_count == 1
-    assert m_deep.table_row_count == 3
-    assert m_deep.numeric_fact_count >= 5
-    assert m_deep.unique_domain_count == 3
+    m_paid = compute_mode_metrics(ResearchDepth.PAID, refreshed_jobs[ResearchDepth.PAID], reports[ResearchDepth.PAID])
+    assert m_paid.table_count == 1
+    assert m_paid.table_row_count == 3
+    assert m_paid.numeric_fact_count >= 5
+    assert m_paid.unique_domain_count == 3
 
     summary = build_comparison_summary(refreshed_jobs, reports)
     assert summary.all_completed is True
     assert summary.any_active is False
-    assert summary.fastest_depth == ResearchDepth.FAST
-    assert summary.most_sources_depth == ResearchDepth.DEEP
-    assert summary.most_detailed_depth == ResearchDepth.DEEP
+    assert summary.fastest_depth == ResearchDepth.FREE
+    assert summary.most_sources_depth == ResearchDepth.PAID
+    assert summary.most_detailed_depth == ResearchDepth.PAID
     assert summary.shared_domains == ["tegernsee.de"]
-    assert summary.unique_domains_by_depth[ResearchDepth.STANDARD] == ["walchensee.de"]
-    assert summary.unique_domains_by_depth[ResearchDepth.DEEP] == ["eibsee.de", "adac.de"]
+    assert summary.unique_domains_by_depth[ResearchDepth.FREE] == ["bayern.de"]
+    assert summary.unique_domains_by_depth[ResearchDepth.PAID] == ["eibsee.de", "adac.de"]
 
     run = repo.create_benchmark_run(
         topic="Badeseen Bayern",
         focus_instructions="",
         report_format="compact",
         language="de",
-        fast_job_id=jobs[ResearchDepth.FAST].id,
-        standard_job_id=jobs[ResearchDepth.STANDARD].id,
-        deep_job_id=jobs[ResearchDepth.DEEP].id,
+        free_job_id=jobs[ResearchDepth.FREE].id,
+        paid_job_id=jobs[ResearchDepth.PAID].id,
     )
     gw = _FakeVerdictGateway()
     verdict = evaluate_benchmark_with_ai_brain(run, reports, summary, gateway=gw)
-    assert verdict.recommended_mode == "standard"
-    assert len(verdict.mode_evaluations) == 3
-    assert "MODUS: deep" in gw.prompts[0]
+    assert verdict.recommended_mode == "paid"
+    assert len(verdict.mode_evaluations) == 2
+    assert "MODUS: paid" in gw.prompts[0]
+    assert "MODUS: free" in gw.prompts[0]
     repo.close()
 
 
-def test_benchmark_launcher_creates_three_jobs_and_handles_partial_dispatch_error(
+def test_benchmark_launcher_creates_two_jobs_and_handles_partial_dispatch_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo = SqlResearchRepository(SqliteExecutor(":memory:"))
@@ -245,25 +223,25 @@ def test_benchmark_launcher_creates_three_jobs_and_handles_partial_dispatch_erro
 
     def _fake_dispatch(_self: object, job_id: str, depth: ResearchDepth | None = None) -> str:
         dispatched.append((job_id, depth))
-        if depth == ResearchDepth.DEEP:
+        if depth == ResearchDepth.PAID:
             raise DispatchError("GitHub Token fehlt")
         return "OK"
 
     monkeypatch.setattr("src.research.benchmark_launcher.JobDispatcher.dispatch", _fake_dispatch)
 
-    run, warnings = launch_three_mode_benchmark(
+    run, warnings = launch_two_mode_benchmark(
         settings=AppSettings(),
         repository=repo,
-        topic="Test Thema 3 Modi",
+        topic="Test Thema 2 Modi",
         focus_instructions="Fokus auf Preise",
         report_format="compact",
         language="de",
     )
 
-    assert len(dispatched) == 3
-    assert [d for _, d in dispatched] == [ResearchDepth.FAST, ResearchDepth.STANDARD, ResearchDepth.DEEP]
+    assert len(dispatched) == 2
+    assert [d for _, d in dispatched] == [ResearchDepth.FREE, ResearchDepth.PAID]
     assert len(warnings) == 1
-    assert "deep" in warnings[0]
+    assert "paid" in warnings[0]
 
     for depth in BENCHMARK_DEPTHS:
         job = repo.get_job(run.job_id_for_depth(depth))
@@ -277,7 +255,7 @@ def test_benchmark_launcher_creates_three_jobs_and_handles_partial_dispatch_erro
     )
     delete_benchmark_run_and_jobs(run, repo, AppSettings())
     assert repo.get_benchmark_run(run.id) is None
-    assert repo.get_job(run.fast_job_id) is None
+    assert repo.get_job(run.free_job_id) is None
     repo.close()
 
 
@@ -311,7 +289,7 @@ def test_benchmark_ui_launch_comparison_verdict_and_xss_safety(tmp_path: Path) -
 
         topic_input = [inp for inp in at.text_input if "Test-Thema" in inp.label][0]
         topic_input.set_value("<script>alert(1)</script> Beste Cafés")
-        launch_btn = [btn for btn in at.button if "Alle 3 Modi starten" in btn.label][0]
+        launch_btn = [btn for btn in at.button if "Free & Paid starten" in btn.label][0]
         launch_btn.click().run()
         assert not at.exception
 
@@ -386,6 +364,6 @@ def test_benchmark_ui_readonly_hides_launch_and_delete_controls(tmp_path: Path) 
         assert not at.exception
         at.button(key="sidebar_nav_benchmark").click().run()
         assert not at.exception
-        assert not any("Alle 3 Modi starten" in b.label for b in at.button)
+        assert not any("Free & Paid starten" in b.label for b in at.button)
 
     repo.close()

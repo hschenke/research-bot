@@ -1,4 +1,4 @@
-"""Startet, stoppt und bereinigt parallele 3-Modi-Benchmarks (Fast, Standard, Deep)."""
+"""Startet, stoppt und bereinigt parallele 2-Modi-Benchmarks (`Free` vs. `Paid`)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from src.storage.base_repository import ResearchRepository
 from src.worker.dispatcher import JobDispatcher
 
 
-def launch_three_mode_benchmark(
+def launch_two_mode_benchmark(
     *,
     settings: AppSettings,
     repository: ResearchRepository,
@@ -22,7 +22,7 @@ def launch_three_mode_benchmark(
     language: str = "de",
     notify_email: str = "",
 ) -> tuple[BenchmarkRun, list[str]]:
-    """Validiert Eingaben, legt 3 parallele Jobs (Fast/Standard/Deep) an und startet sie."""
+    """Validiert Eingaben, legt 2 parallele Jobs (`Free` & `Paid`) an und startet sie."""
     validated_requests = [
         validate_research_request(
             topic=topic,
@@ -44,9 +44,8 @@ def launch_three_mode_benchmark(
         focus_instructions=validated_requests[0].focus_instructions,
         report_format=validated_requests[0].report_format,
         language=validated_requests[0].language,
-        fast_job_id=jobs_by_depth[ResearchDepth.FAST].id,
-        standard_job_id=jobs_by_depth[ResearchDepth.STANDARD].id,
-        deep_job_id=jobs_by_depth[ResearchDepth.DEEP].id,
+        free_job_id=jobs_by_depth[ResearchDepth.FREE].id,
+        paid_job_id=jobs_by_depth[ResearchDepth.PAID].id,
     )
 
     dispatcher = JobDispatcher(settings)
@@ -81,7 +80,7 @@ def delete_benchmark_run_and_jobs(
     repository: ResearchRepository,
     settings: AppSettings,
 ) -> None:
-    """Stoppt aktive Teiljobs, löscht alle 3 Jobs samt Berichten und entfernt den Benchmark-Lauf."""
+    """Stoppt aktive Teiljobs, löscht beide Jobs samt Berichten und entfernt den Benchmark-Lauf."""
     stop_benchmark_run(run, repository, settings)
     for job_id in run.job_ids_by_depth().values():
         repository.delete_job_and_report(job_id)

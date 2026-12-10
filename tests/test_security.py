@@ -56,12 +56,12 @@ class TestSanitizationAndValidation:
         req = validate_research_request(
             topic="  Quantencomputing Fortschritte\x00 2026  ",
             focus_instructions="Hardware & Fehlerkorrektur",
-            depth=ResearchDepth.DEEP,
+            depth=ResearchDepth.PAID,
             language="de",
             notify_email="test@firma.de",
         )
         assert req.topic == "Quantencomputing Fortschritte 2026"
-        assert req.depth == ResearchDepth.DEEP
+        assert req.depth == ResearchDepth.PAID
 
         with pytest.raises(InputValidationError):
             validate_research_request(topic="Gültiges Thema", language="invalid")

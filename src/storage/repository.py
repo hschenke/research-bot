@@ -59,6 +59,8 @@ class SqlResearchRepository(ResearchRepository):
         self._executor.execute_batch([(stmt, ()) for stmt in SCHEMA_STATEMENTS])
         migrations = (
             "ALTER TABLE research_jobs ADD COLUMN report_format TEXT NOT NULL DEFAULT 'compact'",
+            "ALTER TABLE benchmark_runs ADD COLUMN free_job_id TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE benchmark_runs ADD COLUMN paid_job_id TEXT NOT NULL DEFAULT ''",
         )
         for alter_sql in migrations:
             try:
@@ -308,18 +310,16 @@ class SqlResearchRepository(ResearchRepository):
         focus_instructions: str,
         report_format: str,
         language: str,
-        fast_job_id: str,
-        standard_job_id: str,
-        deep_job_id: str,
+        free_job_id: str,
+        paid_job_id: str,
     ) -> BenchmarkRun:
         return self._benchmark_store.create_run(
             topic=topic,
             focus_instructions=focus_instructions,
             report_format=report_format,
             language=language,
-            fast_job_id=fast_job_id,
-            standard_job_id=standard_job_id,
-            deep_job_id=deep_job_id,
+            free_job_id=free_job_id,
+            paid_job_id=paid_job_id,
         )
 
     def get_benchmark_run(self, run_id: str) -> BenchmarkRun | None:

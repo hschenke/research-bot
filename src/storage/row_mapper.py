@@ -31,17 +31,14 @@ def _safe_json_loads(raw_json: str | None, fallback: Any) -> Any:
 
 
 def _parse_research_depth(raw_depth: Any) -> ResearchDepth:
-    """Konvertiert gespeicherte DB-Tiefen robust inkl. Migration für `quick` und `exhaustive`."""
-    normalized = str(raw_depth or "standard").strip().lower()
-    if normalized == "quick":
-        return ResearchDepth.FAST
-    if normalized == "exhaustive":
-        return ResearchDepth.DEEP
-    try:
-        return ResearchDepth(normalized)
-    except ValueError:
-        logger.warning("Unbekannte Recherche-Tiefe '%s' in DB – verwende 'standard'.", raw_depth)
-        return ResearchDepth.STANDARD
+    """Konvertiert gespeicherte DB-Modi robust inkl. Legacy-Migration (`fast`/`quick`→`free`, `standard`/`deep`/`exhaustive`→`paid`)."""
+    normalized = str(raw_depth or "free").strip().lower()
+    if normalized in {"free", "fast", "quick"}:
+        return ResearchDepth.FREE
+    if normalized in {"paid", "standard", "deep", "exhaustive"}:
+        return ResearchDepth.PAID
+    logger.warning("Unbekannter Recherche-Modus '%s' in DB – verwende 'free'.", raw_depth)
+    return ResearchDepth.FREE
 
 
 def map_row_to_job(row: dict[str, Any]) -> ResearchJob:

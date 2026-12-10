@@ -1,4 +1,4 @@
-"""Parametrisierter Persistenz-Store für 3-Modi-Benchmark-Läufe (SQLite & Turso)."""
+"""Parametrisierter Persistenz-Store für 2-Modi-Benchmark-Läufe (`Free` vs. `Paid`, SQLite & Turso)."""
 
 from __future__ import annotations
 
@@ -11,16 +11,17 @@ from src.storage.executor import SqlExecutor
 
 
 def _map_row_to_benchmark(row: dict[str, Any]) -> BenchmarkRun:
-    """Konvertiert eine Datenbankzeile aus `benchmark_runs` in ein `BenchmarkRun`-Modell."""
+    """Konvertiert eine Datenbankzeile aus `benchmark_runs` abwärtskompatibel in `BenchmarkRun`."""
+    free_job_id = str(row.get("free_job_id") or row.get("fast_job_id") or "")
+    paid_job_id = str(row.get("paid_job_id") or row.get("standard_job_id") or "")
     return BenchmarkRun(
         id=str(row["id"]),
         topic=str(row["topic"]),
         focus_instructions=str(row.get("focus_instructions") or ""),
         report_format=str(row.get("report_format") or "compact"),
         language=str(row.get("language") or "de"),
-        fast_job_id=str(row["fast_job_id"]),
-        standard_job_id=str(row["standard_job_id"]),
-        deep_job_id=str(row["deep_job_id"]),
+        free_job_id=free_job_id,
+        paid_job_id=paid_job_id,
         ai_verdict_json=str(row.get("ai_verdict_json") or ""),
         created_at=str(row.get("created_at") or ""),
     )
@@ -39,19 +40,21 @@ class BenchmarkStore:
         focus_instructions: str,
         report_format: str,
         language: str,
-        fast_job_id: str,
-        standard_job_id: str,
-        deep_job_id: str,
+        free_job_id: str,
+        paid_job_id: str,
     ) -> BenchmarkRun:
-        """Speichert einen neuen 3-Modi-Benchmark-Lauf atomar in der Datenbank."""
+        """Speichert einen neuen 2-Modi-Benchmark-Lauf atomar und abwärtskompatibel in der Datenbank."""
         run_id = uuid.uuid4().hex[:12]
         now_iso = utc_now_iso()
+        clean_free = free_job_id.strip()
+        clean_paid = paid_job_id.strip()
         self._executor.execute(
             """
             INSERT INTO benchmark_runs (
                 id, topic, focus_instructions, report_format, language,
-                fast_job_id, standard_job_id, deep_job_id, ai_verdict_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                free_job_id, paid_job_id, fast_job_id, standard_job_id, deep_job_id,
+                ai_verdict_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 run_id,
@@ -59,9 +62,11 @@ class BenchmarkStore:
                 focus_instructions,
                 report_format,
                 language,
-                fast_job_id.strip(),
-                standard_job_id.strip(),
-                deep_job_id.strip(),
+                clean_free,
+                clean_paid,
+                clean_free,
+                clean_paid,
+                "",
                 "",
                 now_iso,
             ),

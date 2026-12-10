@@ -93,9 +93,9 @@ def test_orchestrator_completes_with_partial_result_on_429_instead_of_failing() 
     repo = SqlResearchRepository(SqliteExecutor(":memory:"))
     repo.initialize_schema()
 
-    job = repo.create_job(ResearchRequest(topic="bestes gebiet zum baden", depth=ResearchDepth.FAST))
+    job = repo.create_job(ResearchRequest(topic="bestes gebiet zum baden", depth=ResearchDepth.FREE))
     report = ResearchOrchestrator(AppSettings(), repo, _QuotaOnThirdSubtopicLLM()).execute_job(
-        job.id, worker_id="fast-worker"
+        job.id, worker_id="free-worker"
     )
 
     assert report is not None
@@ -115,7 +115,7 @@ def test_stop_and_resume_buttons_stay_on_active_jobs_tab(tmp_path: Path) -> None
     settings = AppSettings(sqlite_path=str(db_file), app_password="")
     repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
     repo.initialize_schema()
-    job = repo.create_job(ResearchRequest(topic="Tab-Bleibe-Test", depth=ResearchDepth.FAST))
+    job = repo.create_job(ResearchRequest(topic="Tab-Bleibe-Test", depth=ResearchDepth.FREE))
     repo.claim_job(job.id, worker_id="local-w1")
 
     def _entry() -> None:
@@ -155,7 +155,7 @@ def test_job_submission_switches_to_jobs_and_report_button_switches_to_reports(t
     repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
     repo.initialize_schema()
 
-    done_job = repo.create_job(ResearchRequest(topic="Fertiger Test-Bericht", depth=ResearchDepth.FAST))
+    done_job = repo.create_job(ResearchRequest(topic="Fertiger Test-Bericht", depth=ResearchDepth.FREE))
     repo.claim_job(done_job.id, worker_id="w1")
     repo.mark_job_completed(
         done_job.id,
@@ -167,7 +167,7 @@ def test_job_submission_switches_to_jobs_and_report_button_switches_to_reports(t
             content_markdown="## Zusammenfassung\nAlles super.",
             citations=[],
             duration_seconds=12,
-            depth=ResearchDepth.FAST,
+            depth=ResearchDepth.FREE,
             language="de",
         ),
     )

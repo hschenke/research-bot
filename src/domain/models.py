@@ -11,7 +11,7 @@ from src.domain.enums import JobPhase, JobStatus, ResearchDepth
 
 @dataclass(frozen=True)
 class DepthProfile:
-    """Konfigurationsprofil für einen Recherche-Modus (`fast`, `standard`, `deep`)."""
+    """Konfigurationsprofil für einen Recherche-Modus (`free`, `paid`)."""
 
     depth: ResearchDepth
     label: str
@@ -31,7 +31,7 @@ class ResearchRequest(BaseModel):
 
     topic: str = Field(min_length=3, max_length=300)
     focus_instructions: str = Field(default="", max_length=2000)
-    depth: ResearchDepth = Field(default=ResearchDepth.STANDARD)
+    depth: ResearchDepth = Field(default=ResearchDepth.FREE)
     report_format: str = Field(default="compact", min_length=1, max_length=40)
     language: str = Field(default="de", pattern=r"^(de|en)$")
     notify_email: str = Field(default="", max_length=254)
@@ -98,7 +98,7 @@ class ResearchJob(BaseModel):
     id: str
     topic: str
     focus_instructions: str = ""
-    depth: ResearchDepth = ResearchDepth.STANDARD
+    depth: ResearchDepth = ResearchDepth.FREE
     report_format: str = "compact"
     language: str = "de"
     notify_email: str = ""

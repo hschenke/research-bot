@@ -10,7 +10,7 @@
 
 ## Architektur & Clean Code Standards (Strikte Pflicht)
 - **Frühzeitige Modularisierung**: Dateien kompakt halten (Ziel: < 200 Zeilen pro Modul), Funktionen klein halten (Ziel: max. 20–30 Zeilen, SRP, Guard Clauses statt tiefer Verschachtelung).
-- **100 % AI-Brain & 1:1 Modus-Verschmelzung**: Sämtliche LLM-, Websearch- und Extraktions-Aufrufe laufen ausschließlich über das zentrale `ai_brain` (`AI_BRAIN_KEY`); die Modi `Fast`, `Standard` und `Deep` mappen 1:1 auf die AI-Brain-Tiers (`fast` / `standard` / `deep`) ohne Per-Subtopic Multi-Pass-Loops oder lokales Modell-/Tool-Routing.
+- **100 % AI-Brain & 1:1 Modus-Verschmelzung**: Sämtliche LLM-, Websearch- und Extraktions-Aufrufe laufen ausschließlich über das zentrale `ai_brain` (`AI_BRAIN_KEY`); die Modi `Free` und `Paid` mappen 1:1 auf die AI-Brain-Tiers (`free` / `paid`) ohne Per-Subtopic Multi-Pass-Loops oder lokales Modell-/Tool-Routing.
 - **Strikte Schichten-Trennung**:
   1. `src/domain`: Reine, unveränderliche Datenmodelle, Enums und typisierte Exceptions.
   2. `src/security`: Input-/YAML-Whitelist-Validierung, URL/Markdown-Sanitization, HMAC-Auth & Brute-Force-Schutz.

@@ -6,7 +6,7 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         id TEXT PRIMARY KEY,
         topic TEXT NOT NULL,
         focus_instructions TEXT NOT NULL DEFAULT '',
-        depth TEXT NOT NULL DEFAULT 'standard',
+        depth TEXT NOT NULL DEFAULT 'free',
         report_format TEXT NOT NULL DEFAULT 'compact',
         language TEXT NOT NULL DEFAULT 'de',
         notify_email TEXT NOT NULL DEFAULT '',
@@ -57,9 +57,11 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         focus_instructions TEXT NOT NULL DEFAULT '',
         report_format TEXT NOT NULL DEFAULT 'compact',
         language TEXT NOT NULL DEFAULT 'de',
-        fast_job_id TEXT NOT NULL,
-        standard_job_id TEXT NOT NULL,
-        deep_job_id TEXT NOT NULL,
+        free_job_id TEXT NOT NULL DEFAULT '',
+        paid_job_id TEXT NOT NULL DEFAULT '',
+        fast_job_id TEXT NOT NULL DEFAULT '',
+        standard_job_id TEXT NOT NULL DEFAULT '',
+        deep_job_id TEXT NOT NULL DEFAULT '',
         ai_verdict_json TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
     );

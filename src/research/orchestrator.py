@@ -1,4 +1,4 @@
-"""Orchestrator: Steuert Recherchen mit 1:1 AI-Brain-Tier-Bindung (`fast`/`standard`/`deep`)."""
+"""Orchestrator: Steuert Recherchen mit 1:1 AI-Brain-Tier-Bindung (`free`/`paid`)."""
 
 from __future__ import annotations
 
@@ -180,7 +180,7 @@ class ResearchOrchestrator:
     ) -> None:
         wait_sec = (
             FAST_RESUME_COOLDOWN_SECONDS
-            if job.depth == ResearchDepth.FAST
+            if job.depth == ResearchDepth.FREE
             else AUTO_RESUME_COOLDOWN_SECONDS * attempt_no
         )
         logger.warning("Job '%s' temporäre Störung (%s) – Auto-Resume %d/%d...", job.id, exc, attempt_no, max_resumes)

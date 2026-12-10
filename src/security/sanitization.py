@@ -64,7 +64,7 @@ def validate_format_key(raw_format: str, fallback: str = "compact") -> str:
 def validate_research_request(
     topic: str,
     focus_instructions: str = "",
-    depth: ResearchDepth = ResearchDepth.STANDARD,
+    depth: ResearchDepth = ResearchDepth.FREE,
     language: str = "de",
     notify_email: str = "",
     report_format: str = "compact",

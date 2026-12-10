@@ -291,3 +291,23 @@ def test_web_app_rules_tab_saves_resets_and_recovers_stale_jobs(tmp_path: Path) 
         assert dispatched == [(stale_job.id, ResearchDepth.PAID)]
 
     repo.close()
+
+
+def test_load_default_domain_config_invalidates_cache_when_yaml_changes(tmp_path: Path) -> None:
+    import os
+
+    src_yaml = Path("config/settings.yaml").read_text(encoding="utf-8")
+    temp_yaml = tmp_path / "settings.yaml"
+    temp_yaml.write_text(src_yaml, encoding="utf-8")
+
+    cfg_before = load_default_domain_config(temp_yaml)
+    assert cfg_before.get_depth_profile(ResearchDepth.FREE).label == "🆓 Free"
+
+    updated_yaml = src_yaml.replace('label: "🆓 Free"', 'label: "🆓 Free Reloaded"')
+    temp_yaml.write_text(updated_yaml, encoding="utf-8")
+    stat = temp_yaml.stat()
+    os.utime(temp_yaml, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+
+    cfg_after = load_default_domain_config(temp_yaml)
+    assert cfg_after.get_depth_profile(ResearchDepth.FREE).label == "🆓 Free Reloaded"
+

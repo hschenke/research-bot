@@ -53,14 +53,25 @@ _LEGACY_PROMPT_KEYS: tuple[str, ...] = (
 
 
 @functools.lru_cache(maxsize=4)
-def load_default_domain_config(yaml_path: Path | None = None) -> DomainConfig:
-    """Lädt und validiert die Standard-Fachlogik aus `config/settings.yaml`."""
-    target = (yaml_path or DEFAULT_SETTINGS_YAML_PATH).resolve()
+def _load_default_domain_config_cached(resolved_path: str, mtime_ns: int) -> DomainConfig:
+    """Liest und validiert `settings.yaml`; Cache-Key enthält `mtime_ns` für sichere Hot-Reloads."""
+    _ = mtime_ns
+    target = Path(resolved_path)
     content = target.read_text(encoding="utf-8")
     parsed = yaml.safe_load(content)
     if not isinstance(parsed, dict):
         raise ValueError(f"Konfigurationsdatei '{target}' enthält kein gültiges YAML-Objekt.")
     return DomainConfig.model_validate(parsed)
+
+
+def load_default_domain_config(yaml_path: Path | None = None) -> DomainConfig:
+    """Lädt und validiert die Standard-Fachlogik aus `config/settings.yaml` (mtime-sicher gecacht)."""
+    target = (yaml_path or DEFAULT_SETTINGS_YAML_PATH).resolve()
+    mtime_ns = target.stat().st_mtime_ns
+    return _load_default_domain_config_cached(str(target), mtime_ns)
+
+
+load_default_domain_config.cache_clear = _load_default_domain_config_cached.cache_clear  # type: ignore[attr-defined]
 
 
 def deep_merge_dicts(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:

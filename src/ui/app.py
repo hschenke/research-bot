@@ -23,6 +23,7 @@ from src.ui.views.reports_view import render_reports_view
 
 MAIN_NAV_TAB_KEY: str = "main_navigation_tab"
 DOMAIN_CONFIG_CACHE_KEY: str = "_cached_domain_config"
+DOMAIN_CONFIG_VERSION_KEY: str = "_cached_domain_config_version"
 NAV_TAB_KEYS: tuple[str, ...] = ("new", "jobs", "reports", "benchmark", "rules")
 NAV_TAB_TITLES: tuple[str, ...] = (
     "🚀 Neu",
@@ -43,13 +44,26 @@ def _get_cached_repository(turso_url: str, sqlite_path: str) -> ResearchReposito
     return create_repository(settings, initialize=True)
 
 
+def _is_valid_cached_domain_config(cached: object) -> bool:
+    """Prüft, ob eine gecachte `DomainConfig` zur aktuellen App-Version und den aktiven Modi passt."""
+    if not isinstance(cached, DomainConfig):
+        return False
+    if st.session_state.get(DOMAIN_CONFIG_VERSION_KEY) != __version__:
+        return False
+    from src.domain.enums import ResearchDepth
+
+    valid_depths = set(ResearchDepth)
+    return cached.default_depth in valid_depths and valid_depths.issubset(cached.depth_profiles.keys())
+
+
 def _get_session_domain_config(repository: ResearchRepository) -> DomainConfig:
-    """Cached die aktive `DomainConfig` pro Browser-Session für verzögerungsfreie Tab-Wechsel."""
+    """Cached die aktive `DomainConfig` pro Browser-Session und invalidiert automatisch nach Deploys."""
     cached = st.session_state.get(DOMAIN_CONFIG_CACHE_KEY)
-    if isinstance(cached, DomainConfig):
-        return cached
+    if _is_valid_cached_domain_config(cached):
+        return cached  # type: ignore[return-value]
     loaded = repository.get_domain_config()
     st.session_state[DOMAIN_CONFIG_CACHE_KEY] = loaded
+    st.session_state[DOMAIN_CONFIG_VERSION_KEY] = __version__
     return loaded
 
 

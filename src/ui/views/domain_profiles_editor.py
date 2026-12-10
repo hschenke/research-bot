@@ -19,11 +19,11 @@ def render_depth_profiles_tab(
     repository: ResearchRepository,
     is_admin: bool,
 ) -> None:
-    """Rendert die 3 Single-Pass Depth-Profile vollständig editierbar."""
+    """Rendert die 2 Single-Pass Depth-Profile (`Free` & `Paid`) vollständig editierbar."""
     with st.form("form_depth_profiles", clear_on_submit=False):
         updated_depths: dict[ResearchDepth, DepthProfileConfig] = {}
         for depth in ResearchDepth:
-            prof = cfg.depth_profiles[depth]
+            prof = cfg.depth_profiles.get(depth) or next(iter(cfg.depth_profiles.values()))
             with st.expander(f"{prof.label} (`{depth.value}`)", expanded=False):
                 updated_depths[depth] = _render_single_depth_inputs(depth, prof, is_admin)
 
@@ -123,8 +123,8 @@ def render_app_and_limits_tab(
                 def_depth = st.selectbox(
                     "Default Modus",
                     options=depth_opts,
-                    index=depth_opts.index(cfg.default_depth),
-                    format_func=lambda d: cfg.depth_profiles[d].label,
+                    index=depth_opts.index(cfg.default_depth) if cfg.default_depth in depth_opts else 0,
+                    format_func=lambda d: cfg.get_depth_profile(d).label,
                     disabled=not is_admin,
                 )
             with c3:

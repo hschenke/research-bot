@@ -245,3 +245,38 @@ def test_cleaned_ui_hides_sidebar_nav_before_login_and_removes_redundancies(tmp_
         assert any(f"v{__version__}" in m.value for m in at.sidebar.markdown)
 
     repo.close()
+
+
+def test_stale_session_domain_config_invalidates_cleanly_after_deploy(tmp_path: Path) -> None:
+    db_file = tmp_path / "ui_stale_cfg_test.db"
+    settings = AppSettings(sqlite_path=str(db_file), app_password="")
+    repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
+    repo.initialize_schema()
+
+    def _entry() -> None:
+        import streamlit as st
+        from src.config.domain_loader import load_default_domain_config
+        from src.ui.app import DOMAIN_CONFIG_CACHE_KEY, DOMAIN_CONFIG_VERSION_KEY, run_streamlit_app
+
+        if "_injected_stale_once" not in st.session_state:
+            st.session_state["_injected_stale_once"] = True
+            # Simuliert einen veralteten Session-Cache vor einem Deploy (alte Version / alter Default)
+            stale_cfg = load_default_domain_config().model_copy(update={"default_depth": "standard"})  # type: ignore[arg-type]
+            st.session_state[DOMAIN_CONFIG_CACHE_KEY] = stale_cfg
+            st.session_state[DOMAIN_CONFIG_VERSION_KEY] = "0.20.1"
+        run_streamlit_app()
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("src.ui.app.load_app_settings", lambda: settings)
+        mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: True)
+        mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
+
+        at = AppTest.from_function(_entry).run()
+        assert not at.exception
+        mode_sb = [sb for sb in at.selectbox if sb.label == "⚡ Modus"][0]
+        assert list(mode_sb.options) == ["🆓 Free", "💎 Paid"]
+
+        at.button(key="sidebar_nav_rules").click().run()
+        assert not at.exception
+
+    repo.close()

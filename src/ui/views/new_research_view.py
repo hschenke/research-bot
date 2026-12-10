@@ -33,7 +33,9 @@ def render_new_research_view(
         st.warning("⚠️ Kein `AI_BRAIN_KEY` in `.env` oder `st.secrets` konfiguriert.")
 
     depth_options = list(ResearchDepth)
-    default_depth_idx = depth_options.index(cfg.default_depth)
+    default_depth_idx = (
+        depth_options.index(cfg.default_depth) if cfg.default_depth in depth_options else 0
+    )
     format_keys = list(cfg.report_formats.keys())
     default_fmt_idx = (
         format_keys.index(cfg.default_report_format)

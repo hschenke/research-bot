@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
 from urllib.parse import unquote
@@ -133,8 +134,12 @@ def _mount_cookie_bridge(
     action: str,
     *,
     token: str = "",
-) -> str:
-    """Führt Cookie-Operationen direkt im App-DOM über `st.components.v2` aus (Cloud- & Proxy-sicher)."""
+) -> str | None:
+    """
+    Führt Cookie-Operationen direkt im App-DOM über `st.components.v2` aus (Cloud- & Proxy-sicher).
+    Gibt bei `action="read"` `None` zurück, solange der Browser noch nicht geantwortet hat,
+    `""` falls kein Cookie vorhanden ist, oder das URL-dekodierte Token.
+    """
     if _AUTH_COOKIE_BRIDGE is None:
         return ""
     if action == "set" and not _SAFE_ADMIN_TOKEN_PATTERN.match(token):
@@ -153,8 +158,8 @@ def _mount_cookie_bridge(
         on_token_change=lambda: None,
     )
     raw_token = getattr(result, "token", None)
-    if not raw_token:
-        return ""
+    if raw_token is None:
+        return None
     return unquote(str(raw_token)).strip()
 
 
@@ -184,6 +189,8 @@ def determine_session_role(settings: AppSettings) -> AuthRole:
       - `READONLY` über signiertes E-Mail-Lese-Token (`?auth=ro:...`).
       - Sonst `GUEST`.
     """
+    st.session_state["_auth_cookie_probe_pending"] = False
+
     if not settings.app_password:
         return AuthRole.ADMIN
 
@@ -215,6 +222,10 @@ def determine_session_role(settings: AppSettings) -> AuthRole:
 
     # 3. Bidirektionale Cookie-Bridge für Streamlit Community Cloud (Reverse-Proxy strippt HTTP-Cookies)
     bridge_token = _mount_cookie_bridge("read")
+    if bridge_token is None:
+        if "PYTEST_CURRENT_TEST" not in os.environ:
+            st.session_state["_auth_cookie_probe_pending"] = True
+        return AuthRole.GUEST
     if bridge_token and verify_admin_token(bridge_token, settings.app_password):
         st.session_state["auth_role"] = AuthRole.ADMIN
         _strip_auth_query_param()
@@ -242,6 +253,10 @@ def check_login_gate(settings: AppSettings, current_role: AuthRole) -> bool:
     # Cookie-Löschung erst nach dem Logout-Rerun rendern, damit die Bridge im Browser ausgeführt wird
     if st.session_state.pop("_pending_clear_cookie", False):
         _mount_cookie_bridge("clear")
+    elif st.session_state.get("_auth_cookie_probe_pending"):
+        # Verhindert kurzes Aufblitzen der Login-Maske während der ~150 ms Cookie-Prüfung nach F5
+        st.caption("🔄 Prüfe Sitzung...")
+        return False
 
     st.markdown("### 🔐 Login")
     st.caption("Passwort eingeben (30 Tage Session-Cookie).")

@@ -370,4 +370,18 @@ def test_admin_cookie_persists_across_reload_even_when_percent_encoded(tmp_path:
         assert "auth" not in at_cloud.query_params
         assert "sidebar_logout_btn" in [getattr(b, "key", None) for b in at_cloud.sidebar.button]
 
+    # Solange die Cookie-Bridge noch antwortet (`None`), darf die Login-Maske nicht kurz aufblitzen
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("PYTEST_CURRENT_TEST", raising=False)
+        mp.setattr("src.ui.app.load_app_settings", lambda: settings)
+        mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: True)
+        mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
+        mp.setattr("src.ui.auth_view.st.context", _FakeContext({}))
+        mp.setattr("src.ui.auth_view._mount_cookie_bridge", lambda action, **_kw: None if action == "read" else "")
+
+        at_probe = AppTest.from_function(_entry).run()
+        assert not at_probe.exception
+        assert not any(inp.label == "Passwort" for inp in at_probe.text_input)
+        assert any("Prüfe Sitzung" in c.value for c in at_probe.caption)
+
     repo.close()

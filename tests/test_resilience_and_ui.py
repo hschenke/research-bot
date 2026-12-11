@@ -357,4 +357,17 @@ def test_admin_cookie_persists_across_reload_even_when_percent_encoded(tmp_path:
             assert "auth" not in at.query_params
             assert "sidebar_logout_btn" in [getattr(b, "key", None) for b in at.sidebar.button]
 
+    # Simuliert Streamlit Community Cloud: st.context.cookies leer, aber Cookie-Bridge liefert Token
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("src.ui.app.load_app_settings", lambda: settings)
+        mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: True)
+        mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
+        mp.setattr("src.ui.auth_view.st.context", _FakeContext({}))
+        mp.setattr("src.ui.auth_view._mount_cookie_bridge", lambda action, **_kw: token if action == "read" else "")
+
+        at_cloud = AppTest.from_function(_entry).run()
+        assert not at_cloud.exception
+        assert "auth" not in at_cloud.query_params
+        assert "sidebar_logout_btn" in [getattr(b, "key", None) for b in at_cloud.sidebar.button]
+
     repo.close()

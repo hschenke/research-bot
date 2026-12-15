@@ -1,7 +1,7 @@
 ---
 name: python-clean-code
 description: >-
-  Use this skill when reviewing, refactoring, or writing Python code according to Clean Code principles, PEP 8, strict type annotations, robust error handling, dataclasses, and idiomatic Python patterns. Ideal for code audits, modular restructuring, or news aggregator and scraper pipelines.
+  Use this skill when reviewing, refactoring, writing, or packaging Python code (including pyproject.toml, setuptools, and versioning) according to Clean Code principles, PEP 8, strict type annotations, robust error handling, dataclasses, and idiomatic Python patterns. Ideal for code audits, modular restructuring, or news aggregator and scraper pipelines.
 ---
 
 # Python Clean Code & Refactoring Guide
@@ -50,6 +50,15 @@ Strikte Trennung nach Schichten:
 3. **Storage / Persistence:** Speichern und Laden (Dateisystem, JSON, SQLite, Cache).
 4. **Presentation / UI:** Streamlit-Komponenten oder CLI-Ausgaben – die UI enthält keine Business-Logik oder Parsing-Code!
 
+### Packaging & Versionierung (`pyproject.toml`)
+* **Explizite Paket-Erkennung bei `from src...`-Imports:** Nutzt ein Projekt `src/` direkt als Import-Paket (`from src.xxx import ...`) zusammen mit `setuptools`, MUSS in `pyproject.toml` immer explizit Folgendes stehen, damit `setuptools` nicht fälschlich das `src-layout` (`package_dir = {"": "src"}`) annimmt:
+  ```toml
+  [tool.setuptools.packages.find]
+  where = ["."]
+  include = ["src*"]
+  ```
+* **Single-Source-Versionierung:** Lade die Version in `pyproject.toml` dynamisch aus `src/__version__.py` (`dynamic = ["version"]` + `[tool.setuptools.dynamic] version = {attr = "src.__version__.__version__"}`).
+
 ---
 
 ## 2. Refactoring-Workflow: Schritt für Schritt
@@ -78,3 +87,4 @@ Erstelle einen kurzen, übersichtlichen Plan vor der Durchführung:
 * Führe vorhandene Tests aus (z. B. `pytest`).
 * Führe ggf. Linter oder Typ-Checks aus (`ruff`, `flake8`, `mypy` falls konfiguriert).
 * Bestätige, dass alle Importe sauber und ohne Zyklen aufgelöst werden.
+* Bei Änderungen an `pyproject.toml` (Build-System, Packaging, dynamische Version): Prüfe den Editable-Build-Hook isoliert vor dem Push (`uv run --no-project --with "setuptools>=69.0" python -c "import setuptools.build_meta as bm; bm.get_requires_for_build_editable({})"`).

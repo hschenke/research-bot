@@ -26,6 +26,10 @@ dev = [
     "pip-audit>=2.7.3",
 ]
 
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
 [tool.setuptools.dynamic]
 version = {attr = "src.__version__.__version__"}
 

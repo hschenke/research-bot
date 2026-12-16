@@ -12,6 +12,7 @@ from src.domain.exceptions import DispatchError, InputValidationError, ResearchB
 from src.research.brain_client import is_ai_brain_configured
 from src.security.sanitization import validate_research_request
 from src.storage.base_repository import ResearchRepository
+from src.ui.launch_overlay import run_with_page_lock
 from src.worker.dispatcher import JobDispatcher
 
 
@@ -43,7 +44,10 @@ def render_new_research_view(
         else 0
     )
 
-    with st.form("create_research_job_form", clear_on_submit=False):
+    with (
+        st.container(key="rb_launch_form_research"),
+        st.form("create_research_job_form", clear_on_submit=False),
+    ):
         topic = st.text_input(
             "🔎 Recherche-Thema *",
             placeholder="z. B. Top 7 Badeseen in Bayern – kurze Liste",
@@ -121,9 +125,23 @@ def _handle_job_submission(
             notify_email=notify_email,
             report_format=report_format,
         )
-        job = repository.create_job(validated)
-        dispatcher = JobDispatcher(settings)
-        dispatcher.dispatch(job.id, depth=validated.depth)
+
+        def _create_and_dispatch(on_progress: object) -> None:
+            if callable(on_progress):
+                on_progress(0.35, "Lege Recherche-Auftrag in der Datenbank an...")
+            job = repository.create_job(validated)
+            if callable(on_progress):
+                on_progress(0.75, f"Starte {validated.depth.value.capitalize()}-Worker...")
+            dispatcher = JobDispatcher(settings)
+            dispatcher.dispatch(job.id, depth=validated.depth)
+            if callable(on_progress):
+                on_progress(1.0, "Gestartet – wechsle zur Live-Ansicht...")
+
+        run_with_page_lock(
+            title="🚀 Recherche wird gestartet",
+            initial_text="Lege Auftrag an und starte Worker...",
+            work_fn=_create_and_dispatch,
+        )
         st.session_state["_force_nav_tab"] = "jobs"
         st.session_state["_jobs_tab_flash"] = "✅ Job erfolgreich gestartet."
         st.rerun()

@@ -473,6 +473,50 @@ class TestBrainGatewayAndFactory:
         assert reloaded_paid.thought_tokens == 3 * 200 + 2 * 100
         repo.close()
 
+    def test_runtime_tier_guard_falls_back_cleanly_for_legacy_ai_brain(self) -> None:
+        from src.research.brain_client import resolve_runtime_brain_tier
+
+        assert resolve_runtime_brain_tier("free", supported_tiers=frozenset({"free", "paid"})) == ("free", None)
+        assert resolve_runtime_brain_tier("paid", supported_tiers=frozenset({"free", "paid"})) == ("paid", None)
+
+        legacy_tiers = frozenset({"fast", "standard", "deep"})
+        rt_free, warn_free = resolve_runtime_brain_tier("free", supported_tiers=legacy_tiers)
+        rt_paid, warn_paid = resolve_runtime_brain_tier("paid", supported_tiers=legacy_tiers)
+        assert rt_free == "fast" and warn_free is not None
+        assert rt_paid == "deep" and warn_paid is not None
+
+        class _LegacyBrain(_FakeBrain):
+            def generate_text(
+                self,
+                prompt: str,
+                *,
+                tier: BrainTier | str = "fast",
+                system_instruction: str = "",
+                free_only: bool = False,
+                on_action: Any = None,
+            ) -> BrainGenerationResult:
+                self.calls.append(("generate_text", {"tier": str(tier), "free_only": free_only}))
+                return super().generate_text(
+                    prompt,
+                    tier=BrainTier.FREE,
+                    system_instruction=system_instruction,
+                    on_action=on_action,
+                )
+
+        legacy_brain = _LegacyBrain()
+        with patch("src.research.brain_client.get_supported_brain_tiers", return_value=legacy_tiers):
+            gw_free = BrainResearchGateway(brain=legacy_brain, tier="free")
+            gw_paid = BrainResearchGateway(brain=legacy_brain, tier="paid")
+            gw_free.generate_text("Free prompt")
+            gw_paid.generate_text("Paid prompt")
+
+        assert gw_free.tier == "free"
+        assert gw_paid.tier == "paid"
+        assert any("Kompatibilitäts-Fallback" in w for w in gw_free.get_warnings())
+        text_calls = [k for n, k in legacy_brain.calls if n == "generate_text" and "free_only" in k]
+        assert text_calls[0] == {"tier": "fast", "free_only": True}
+        assert text_calls[1] == {"tier": "deep", "free_only": False}
+
 
 class TestSinglePassAndEnrichmentPipeline:
     def test_clean_search_query_never_glues_multiple_queries_and_preserves_focus_hints(self) -> None:

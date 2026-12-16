@@ -19,6 +19,7 @@ from src.research.brain_client import (
     convert_brain_citations,
     is_ai_brain_configured,
     normalize_brain_tier,
+    resolve_runtime_brain_tier,
 )
 
 logger = logging.getLogger(__name__)
@@ -153,12 +154,22 @@ class BrainResearchGateway:
         self._brain = brain if brain is not None else connect_ai_brain(caller=BRAIN_CALLER_NAME)
         self._owns_brain = (brain is None) if owns_brain is None else owns_brain
         self._tier = normalize_brain_tier(tier)
+        self._runtime_tier, tier_compat_warning = resolve_runtime_brain_tier(self._tier)
         self._cancel_check = cancel_check
         self._on_action = on_action
         self._language = language
         self._warnings: list[str] = shared_warnings if shared_warnings is not None else []
         self._usage: _UsageAccumulator = shared_usage if shared_usage is not None else _UsageAccumulator()
         self._lock = shared_lock if shared_lock is not None else threading.Lock()
+        if tier_compat_warning:
+            logger.warning("%s", tier_compat_warning)
+            self._record_warnings((tier_compat_warning,))
+
+    def _apply_tier_kwargs(self, fn: Any, kwargs: dict[str, Any]) -> None:
+        """Setzt das laufzeitkompatible AI-Brain-Tier und erzwingt bei Legacy-Free striktes `free_only`."""
+        kwargs["tier"] = self._runtime_tier
+        if self._tier == "free" and self._runtime_tier != "free" and _supports_kwarg(fn, "free_only"):
+            kwargs["free_only"] = True
 
     @property
     def brain(self) -> Any:
@@ -240,10 +251,10 @@ class BrainResearchGateway:
         self._check_cancelled()
         self._emit_action(f"🧠 AI-Brain Synthese ({self._tier})...")
         kwargs: dict[str, Any] = {
-            "tier": self._tier,
             "system_instruction": system_instruction,
             "on_action": self._guarded_on_action,
         }
+        self._apply_tier_kwargs(self._brain.generate_text, kwargs)
         if _supports_kwarg(self._brain.generate_text, "cancel_check"):
             kwargs["cancel_check"] = self._check_cancelled
         try:
@@ -274,9 +285,9 @@ class BrainResearchGateway:
         detailed_fn = getattr(self._brain, "generate_structured_with_details", None)
         target_fn = detailed_fn if callable(detailed_fn) else self._brain.generate_structured
         kwargs: dict[str, Any] = {
-            "tier": self._tier,
             "system_instruction": system_instruction,
         }
+        self._apply_tier_kwargs(target_fn, kwargs)
         if _supports_kwarg(target_fn, "cancel_check"):
             kwargs["cancel_check"] = self._check_cancelled
         try:
@@ -311,11 +322,11 @@ class BrainResearchGateway:
         self._check_cancelled()
         self._emit_action(f"🧠 AI-Brain Web-Recherche ({self._tier})...")
         ask_kwargs: dict[str, Any] = {
-            "tier": self._tier,
             "language": self._language,
             "system_instruction": system_instruction,
             "on_action": self._guarded_on_action,
         }
+        self._apply_tier_kwargs(self._brain.ask, ask_kwargs)
         if _supports_kwarg(self._brain.ask, "cancel_check"):
             ask_kwargs["cancel_check"] = self._check_cancelled
         # Maps Grounding läuft immer im Auto-Modus (Geo-Smart):
@@ -353,11 +364,11 @@ class BrainResearchGateway:
         """Führt eine schnelle, reine Websuche (0 LLM-Calls) über `brain.search(...)` im Auto-Maps-Modus aus."""
         self._check_cancelled()
         search_kwargs: dict[str, Any] = {
-            "tier": self._tier,
             "language": self._language,
             "max_results": max(1, min(int(max_results), 12)),
             "on_action": self._guarded_on_action,
         }
+        self._apply_tier_kwargs(self._brain.search, search_kwargs)
         if _supports_kwarg(self._brain.search, "cancel_check"):
             search_kwargs["cancel_check"] = self._check_cancelled
         if prefer_maps:

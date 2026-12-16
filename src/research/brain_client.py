@@ -39,6 +39,49 @@ def normalize_brain_tier(raw_tier: str | None) -> str:
     return _LEGACY_TIER_MAP.get(cleaned, "free")
 
 
+def get_supported_brain_tiers() -> frozenset[str]:
+    """Liest die vom installierten `ai_brain`-Paket unterstützten `BrainTier`-Werte aus."""
+    try:
+        from ai_brain.models import BrainTier
+
+        return frozenset(str(member.value).strip().lower() for member in BrainTier)
+    except Exception:
+        return frozenset()
+
+
+def resolve_runtime_brain_tier(
+    raw_tier: str | None,
+    *,
+    supported_tiers: frozenset[str] | None = None,
+) -> tuple[str, str | None]:
+    """
+    Liefert `(runtime_tier, warning)` passend zur installierten `ai_brain`-Version.
+
+    Ab `bot-dashboard v0.44.0` werden `free` und `paid` direkt 1:1 verwendet.
+    Falls eine veraltete Umgebung noch `<= v0.43.0` (`fast`/`standard`/`deep`) lädt,
+    verhindert dieser Guard den Absturz (`'free' is not a valid BrainTier`).
+    """
+    canonical = normalize_brain_tier(raw_tier)
+    available = get_supported_brain_tiers() if supported_tiers is None else supported_tiers
+    if not available or canonical in available:
+        return canonical, None
+
+    if canonical == "free" and "fast" in available:
+        mapped = "fast"
+    elif canonical == "paid" and "deep" in available:
+        mapped = "deep"
+    elif "standard" in available:
+        mapped = "standard"
+    else:
+        mapped = sorted(available)[0]
+
+    warning = (
+        f"Veraltete ai_brain-Version erkannt (unterstützt kein '{canonical}'-Tier) "
+        f"– automatischer Kompatibilitäts-Fallback auf '{mapped}'."
+    )
+    return mapped, warning
+
+
 def is_ai_brain_configured() -> bool:
     """Prüft schnell & ohne DB-Aufruf, ob `ai_brain` installiert und per `AI_BRAIN_KEY` konfiguriert ist."""
     try:

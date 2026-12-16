@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from src.config.settings import AppSettings
 from src.domain.benchmark_models import BENCHMARK_DEPTHS, BenchmarkRun
 from src.domain.enums import JobStatus, ResearchDepth
@@ -21,8 +23,11 @@ def launch_two_mode_benchmark(
     report_format: str = "compact",
     language: str = "de",
     notify_email: str = "",
+    on_progress: Callable[[float, str], None] | None = None,
 ) -> tuple[BenchmarkRun, list[str]]:
     """Validiert Eingaben, legt 2 parallele Jobs (`Free` & `Paid`) an und startet sie."""
+    if on_progress is not None:
+        on_progress(0.15, "Eingaben werden geprüft...")
     validated_requests = [
         validate_research_request(
             topic=topic,
@@ -35,6 +40,8 @@ def launch_two_mode_benchmark(
         for depth in BENCHMARK_DEPTHS
     ]
 
+    if on_progress is not None:
+        on_progress(0.38, "Lege Free- und Paid-Aufträge an...")
     jobs_by_depth: dict[ResearchDepth, ResearchJob] = {}
     for req in validated_requests:
         jobs_by_depth[req.depth] = repository.create_job(req)
@@ -50,13 +57,18 @@ def launch_two_mode_benchmark(
 
     dispatcher = JobDispatcher(settings)
     warnings: list[str] = []
-    for depth in BENCHMARK_DEPTHS:
+    for idx, depth in enumerate(BENCHMARK_DEPTHS):
+        if on_progress is not None:
+            pct = 0.62 + idx * 0.22
+            on_progress(pct, f"Starte {depth.value.capitalize()}-Worker...")
         job = jobs_by_depth[depth]
         try:
             dispatcher.dispatch(job.id, depth=depth)
         except DispatchError as exc:
             warnings.append(f"{depth.value}: {exc}")
 
+    if on_progress is not None:
+        on_progress(1.0, "Benchmark gestartet – öffne Live-Fortschritt...")
     return run, warnings
 
 

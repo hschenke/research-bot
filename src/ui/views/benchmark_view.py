@@ -27,8 +27,10 @@ from src.research.mode_comparator import (
     build_comparison_summary,
     evaluate_benchmark_with_ai_brain,
 )
+from src.security.sanitization import validate_research_request
 from src.storage.base_repository import ResearchRepository
 from src.ui.date_formatter import format_datetime_german
+from src.ui.launch_overlay import run_with_page_lock
 from src.ui.views.benchmark_components import (
     render_ai_verdict,
     render_benchmark_header,
@@ -49,6 +51,10 @@ def render_benchmark_view(
     """Rendert die 2-Modi-Benchmark-Seite (`Free` vs. `Paid`) mit Startformular, Live-Fortschritt und Direktvergleich."""
     cfg = domain_config or repository.get_domain_config() or load_default_domain_config()
     render_benchmark_header()
+
+    launch_warning = st.session_state.pop("_bm_launch_warning", None)
+    if launch_warning:
+        st.warning(f"Teilweiser Start-Hinweis: {launch_warning}")
 
     if role == AuthRole.ADMIN:
         _render_launch_form(settings=settings, repository=repository, cfg=cfg)
@@ -104,7 +110,10 @@ def _render_launch_form(
         else 0
     )
 
-    with st.form("benchmark_launch_form", clear_on_submit=False):
+    with (
+        st.container(key="rb_launch_form_benchmark"),
+        st.form("benchmark_launch_form", clear_on_submit=False),
+    ):
         topic = st.text_input(
             "Test-Thema für Free & Paid *",
             placeholder="z. B. Beste japanische Restaurants in Berlin Mitte",
@@ -144,18 +153,32 @@ def _render_launch_form(
         return
 
     try:
-        run, warnings = launch_two_mode_benchmark(
-            settings=settings,
-            repository=repository,
+        validate_research_request(
             topic=topic,
             focus_instructions=focus_instructions,
-            report_format=selected_format,
+            depth=ResearchDepth.FREE,
             language=selected_lang,
             notify_email="",
+            report_format=selected_format,
         )
+        run, warnings = run_with_page_lock(
+            title="🧪 Benchmark wird gestartet",
+            initial_text="Lege Free- und Paid-Aufträge an...",
+            work_fn=lambda on_progress: launch_two_mode_benchmark(
+                settings=settings,
+                repository=repository,
+                topic=topic,
+                focus_instructions=focus_instructions,
+                report_format=selected_format,
+                language=selected_lang,
+                notify_email="",
+                on_progress=on_progress,
+            ),
+        )
+        st.session_state["_force_benchmark_id"] = run.id
         st.query_params["benchmark_id"] = run.id
         if warnings:
-            st.warning(f"Teilweiser Start-Hinweis: {'; '.join(warnings)}")
+            st.session_state["_bm_launch_warning"] = "; ".join(warnings)
         st.rerun()
     except InputValidationError as exc:
         st.error(f"Eingabefehler: {exc}")
@@ -174,12 +197,17 @@ def _render_run_selector(
     run_ids = list(runs_by_id.keys())
     default_idx = run_ids.index(preselected) if preselected in run_ids else 0
 
+    forced_id = st.session_state.pop("_force_benchmark_id", None)
+    if forced_id in runs_by_id:
+        st.session_state["bm_run_selector"] = forced_id
+    elif st.session_state.get("bm_run_selector") not in runs_by_id:
+        st.session_state["bm_run_selector"] = run_ids[default_idx]
+
     col_sel, col_actions = st.columns([3.6, 1.4], vertical_alignment="bottom")
     with col_sel:
         selected_id = st.selectbox(
             f"Gespeicherte Benchmarks ({len(runs)})",
             options=run_ids,
-            index=default_idx,
             format_func=lambda rid: (
                 f"{runs_by_id[rid].topic} ({format_datetime_german(runs_by_id[rid].created_at)})"
             ),
@@ -199,6 +227,7 @@ def _render_run_selector(
             width="stretch",
         ):
             delete_benchmark_run_and_jobs(selected, repository, settings)
+            st.session_state.pop("bm_run_selector", None)
             if "benchmark_id" in st.query_params:
                 del st.query_params["benchmark_id"]
             st.rerun()
@@ -335,9 +364,19 @@ def _generate_and_save_verdict(
         depth: rep for depth, rep in reports_by_depth.items() if rep is not None
     }
     try:
-        with st.spinner("AI-Brain vergleicht beide Berichte (Free vs. Paid)..."):
+        def _run_verdict(on_progress: object) -> None:
+            if callable(on_progress):
+                on_progress(0.25, "AI-Brain vergleicht beide Berichte (Free vs. Paid)...")
             verdict = evaluate_benchmark_with_ai_brain(run, completed_reports, summary)
-        repository.save_benchmark_verdict(run.id, verdict)
+            if callable(on_progress):
+                on_progress(0.85, "Speichere Vergleichsurteil...")
+            repository.save_benchmark_verdict(run.id, verdict)
+
+        run_with_page_lock(
+            title="🧠 KI-Vergleich läuft",
+            initial_text="AI-Brain vergleicht beide Berichte (Free vs. Paid)...",
+            work_fn=_run_verdict,
+        )
         st.rerun()
     except ResearchBotError as exc:
         st.error(f"KI-Vergleich fehlgeschlagen: {exc}")

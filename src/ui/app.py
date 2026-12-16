@@ -14,6 +14,7 @@ from src.ui.auth_view import (
     determine_session_role,
     render_sidebar_auth_controls,
 )
+from src.ui.launch_overlay import render_launch_lock_bridge
 from src.ui.styles import inject_static_styles
 from src.ui.views.active_jobs_view import render_active_jobs_view
 from src.ui.views.benchmark_view import render_benchmark_view
@@ -145,6 +146,7 @@ def run_streamlit_app() -> None:
         initial_sidebar_state="auto",
     )
     inject_static_styles()
+    render_launch_lock_bridge()
 
     st.sidebar.markdown(f"### 🔬 Research-Bot `v{__version__}`")
 

@@ -3,6 +3,7 @@
 import streamlit as st
 
 from src.ui.benchmark_styles import get_benchmark_css
+from src.ui.launch_overlay import get_launch_overlay_css
 
 _STATIC_APP_CSS = """
 <style>
@@ -340,5 +341,6 @@ def inject_static_styles() -> None:
     """Injiziert ausschließlich konstantes Layout-CSS ohne jegliche Benutzereingaben."""
     st.markdown(_STATIC_APP_CSS, unsafe_allow_html=True)
     st.markdown(get_benchmark_css(), unsafe_allow_html=True)
+    st.markdown(get_launch_overlay_css(), unsafe_allow_html=True)
 
 

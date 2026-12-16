@@ -256,6 +256,7 @@ def test_benchmark_launcher_creates_two_jobs_and_handles_partial_dispatch_error(
 
     monkeypatch.setattr("src.research.benchmark_launcher.JobDispatcher.dispatch", _fake_dispatch)
 
+    progress_steps: list[tuple[float, str]] = []
     run, warnings = launch_two_mode_benchmark(
         settings=AppSettings(),
         repository=repo,
@@ -263,7 +264,13 @@ def test_benchmark_launcher_creates_two_jobs_and_handles_partial_dispatch_error(
         focus_instructions="Fokus auf Preise",
         report_format="compact",
         language="de",
+        on_progress=lambda pct, msg: progress_steps.append((pct, msg)),
     )
+
+    assert len(progress_steps) >= 4
+    assert progress_steps[0][0] > 0.0
+    assert progress_steps[-1][0] == pytest.approx(1.0)
+    assert all(b[0] >= a[0] for a, b in zip(progress_steps, progress_steps[1:], strict=False))
 
     assert len(dispatched) == 2
     assert [d for _, d in dispatched] == [ResearchDepth.FREE, ResearchDepth.PAID]
@@ -352,6 +359,26 @@ def test_benchmark_ui_launch_comparison_verdict_and_xss_safety(tmp_path: Path) -
         at = AppTest.from_function(_entry).run()
         at.button(key="sidebar_nav_benchmark").click().run()
         assert not at.exception
+        assert at.session_state["bm_run_selector"] == run.id
+
+        # Zweiter Benchmark-Start wechselt den Dropdown sofort auf den neu gestarteten Lauf
+        topic_input_2 = [inp for inp in at.text_input if "Test-Thema" in inp.label][0]
+        topic_input_2.set_value("Zweiter Live Benchmark")
+        launch_btn_2 = [btn for btn in at.button if "Free & Paid starten" in btn.label][0]
+        launch_btn_2.click().run()
+        assert not at.exception
+        all_runs = repo.list_benchmark_runs()
+        assert len(all_runs) == 2
+        newest_run = [r for r in all_runs if r.id != run.id][0]
+        assert at.session_state["bm_run_selector"] == newest_run.id
+        assert at.query_params["benchmark_id"] == newest_run.id
+
+        # Zurück auf den abgeschlossenen Lauf für die Vergleichs-Assertions
+        at = AppTest.from_function(_entry)
+        at.query_params["tab"] = "benchmark"
+        at.query_params["benchmark_id"] = run.id
+        at.run()
+        assert not at.exception
 
         rendered_html = " ".join(m.value for m in at.main.markdown)
         assert "<script>alert(1)</script>" not in rendered_html
@@ -401,3 +428,25 @@ def test_benchmark_ui_readonly_hides_launch_and_delete_controls(tmp_path: Path) 
         assert not any("Free & Paid starten" in b.label for b in at.button)
 
     repo.close()
+
+
+def test_page_lock_releases_overlay_even_on_exception() -> None:
+    def _entry() -> None:
+        from src.ui.launch_overlay import run_with_page_lock
+
+        def _fail(on_progress: object) -> None:
+            if callable(on_progress):
+                on_progress(0.4, "Arbeite...")
+            raise RuntimeError("boom")
+
+        try:
+            run_with_page_lock("Starte Test", "Initial...", _fail)
+        except RuntimeError as exc:
+            import streamlit as st
+
+            st.error(f"Abgefangen: {exc}")
+
+    at = AppTest.from_function(_entry).run()
+    assert not at.exception
+    assert any("Abgefangen: boom" in err.value for err in at.error)
+    assert not any("rb-lock-backdrop" in m.value for m in at.markdown)

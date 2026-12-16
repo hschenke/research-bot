@@ -5,4 +5,4 @@ pyyaml>=6.0.2
 python-dotenv>=1.0.1
 streamlit>=1.40.0
 pandas>=2.2.0
-bot-dashboard @ git+https://github.com/hschenke/bot-dashboard.git@v0.44.0
+bot-dashboard @ git+https://github.com/hschenke/bot-dashboard.git@main

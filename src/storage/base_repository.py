@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -167,6 +168,11 @@ class ResearchRepository(ABC):
     @abstractmethod
     def get_report(self, job_id: str) -> ResearchReport | None:
         """Lädt den fertiggestellten Recherche-Bericht zu einer Job-ID."""
+
+    def get_report_costs(self, job_ids: Sequence[str]) -> dict[str, float]:
+        """Liefert gespeicherte AI-Brain-Kosten (`estimated_cost_usd`) für gegebene Job-IDs."""
+        _ = job_ids
+        return {}
 
     @abstractmethod
     def list_reports(

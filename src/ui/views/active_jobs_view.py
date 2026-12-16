@@ -10,9 +10,10 @@ from src.config.constants import UI_LIVE_REFRESH_INTERVAL
 from src.config.domain_loader import load_default_domain_config
 from src.config.settings import AppSettings
 from src.domain.domain_config import DomainConfig
-from src.domain.enums import AuthRole, JobStatus
+from src.domain.enums import AuthRole, JobStatus, ResearchDepth
 from src.domain.models import ResearchJob
 from src.notifications.email_renderer import format_duration_human
+from src.research.mode_comparator import format_cost_usd
 from src.storage.base_repository import ResearchRepository
 from src.ui.date_formatter import format_datetime_german
 from src.worker.dispatcher import JobDispatcher
@@ -146,6 +147,13 @@ def _render_recent_finished_section(
             repository.delete_jobs_by_status((JobStatus.CANCELLED, JobStatus.FAILED))
             st.rerun()
 
+        paid_completed_ids = [
+            j.id
+            for j in recent_finished
+            if j.status == JobStatus.COMPLETED and j.depth == ResearchDepth.PAID
+        ]
+        costs_by_job = repository.get_report_costs(paid_completed_ids) if paid_completed_ids else {}
+
         for job in recent_finished:
             _render_recent_job_card(
                 job=job,
@@ -153,6 +161,7 @@ def _render_recent_finished_section(
                 repository=repository,
                 role=role,
                 cfg=cfg,
+                estimated_cost_usd=costs_by_job.get(job.id),
             )
 
 
@@ -176,8 +185,9 @@ def _build_job_caption(
     cfg: DomainConfig,
     *,
     include_duration: bool = False,
+    estimated_cost_usd: float | None = None,
 ) -> str:
-    """Erstellt die kompakte Metadaten-Zeile einer Job-Karte (ohne alte Modell-Badges)."""
+    """Erstellt die kompakte Metadaten-Zeile einer Job-Karte (inkl. Kosten bei Paid-Läufen)."""
     profile = cfg.get_depth_profile(job.depth)
     badge = _STATUS_BADGES.get(job.status, job.status.value)
     _fmt_key, fmt_preset = cfg.resolve_effective_format(
@@ -187,6 +197,8 @@ def _build_job_caption(
     if include_duration:
         parts.append(f"⏱️ {_compute_job_duration_label(job)}")
     parts.append(profile.label)
+    if job.depth == ResearchDepth.PAID and estimated_cost_usd is not None:
+        parts.append(f"💵 {format_cost_usd(estimated_cost_usd)}")
     parts.extend([fmt_preset.label, format_datetime_german(job.created_at)])
     return " · ".join(parts)
 
@@ -197,6 +209,8 @@ def _render_recent_job_card(
     repository: ResearchRepository,
     role: AuthRole,
     cfg: DomainConfig,
+    *,
+    estimated_cost_usd: float | None = None,
 ) -> None:
     """Rendert eine kompakte Karte für vergangene Jobs."""
     is_completed = job.status == JobStatus.COMPLETED
@@ -205,7 +219,14 @@ def _render_recent_job_card(
         col_main, col_actions = st.columns([3.7, 1.3], vertical_alignment="center")
         with col_main:
             st.markdown(f"**{job.topic}**")
-            st.caption(_build_job_caption(job, cfg, include_duration=True))
+            st.caption(
+                _build_job_caption(
+                    job,
+                    cfg,
+                    include_duration=True,
+                    estimated_cost_usd=estimated_cost_usd,
+                )
+            )
         with col_actions:
             _render_finished_job_actions(
                 job=job,

@@ -9,7 +9,7 @@ import streamlit as st
 from src.config.domain_loader import load_default_domain_config
 from src.config.settings import AppSettings
 from src.domain.domain_config import DomainConfig
-from src.domain.enums import AuthRole
+from src.domain.enums import AuthRole, ResearchDepth
 from src.domain.models import ResearchReport
 from src.notifications.email_renderer import (
     build_report_app_url,
@@ -17,6 +17,7 @@ from src.notifications.email_renderer import (
     render_report_email_html,
 )
 from src.notifications.notifier import EmailNotifier
+from src.research.mode_comparator import format_cost_usd
 from src.storage.base_repository import ResearchRepository
 from src.ui.date_formatter import format_datetime_german
 from src.ui.table_renderer import render_markdown_with_interactive_tables
@@ -71,19 +72,24 @@ def render_reports_view(
 
 
 def _render_metadata_badge_bar(report: ResearchReport, cfg: DomainConfig) -> None:
-    """Rendert eine kompakte Pill-Metadaten-Leiste."""
+    """Rendert eine kompakte Pill-Metadaten-Leiste (inkl. Kosten bei Paid-Läufen)."""
     depth_label = html.escape(cfg.get_depth_profile(report.depth).label)
     duration = html.escape(format_duration_human(report.duration_seconds))
     sources_count = len(report.citations)
     created_at = html.escape(format_datetime_german(report.created_at))
+    cost_pill = ""
+    if report.depth == ResearchDepth.PAID and report.estimated_cost_usd is not None:
+        cost_label = html.escape(format_cost_usd(report.estimated_cost_usd))
+        cost_pill = f'<span class="rb-pill">💵 {cost_label}</span>'
 
     st.markdown(
         f'<div class="rb-pill-bar">'
         f'<span class="rb-pill">{depth_label}</span>'
         f'<span class="rb-pill">⏱️ {duration}</span>'
+        f"{cost_pill}"
         f'<span class="rb-pill">🔗 {sources_count} Sources</span>'
         f'<span class="rb-pill">🗓️ {created_at}</span>'
-        f'</div>',
+        f"</div>",
         unsafe_allow_html=True,
     )
 

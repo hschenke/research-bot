@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 
 from src.config.constants import DEFAULT_REPORTS_LIST_LIMIT
 from src.domain.models import (
@@ -154,6 +155,28 @@ class CheckpointAndReportStore:
             (job_id.strip(),),
         )
         return map_row_to_report(res.rows[0]) if res.rows else None
+
+    def get_report_costs(self, job_ids: Sequence[str]) -> dict[str, float]:
+        """Lädt gespeicherte Berichtskosten gebündelt in einer einzigen Abfrage (kein N+1)."""
+        clean_ids = list(dict.fromkeys(jid.strip() for jid in job_ids if jid and jid.strip()))
+        if not clean_ids:
+            return {}
+        placeholders = ", ".join("?" for _ in clean_ids)
+        sql = (
+            f"SELECT job_id, estimated_cost_usd FROM research_reports "  # noqa: S608
+            f"WHERE job_id IN ({placeholders}) AND estimated_cost_usd IS NOT NULL"
+        )
+        res = self._executor.execute(sql, tuple(clean_ids))
+        costs: dict[str, float] = {}
+        for row in res.rows:
+            raw_val = row.get("estimated_cost_usd")
+            if raw_val is None:
+                continue
+            try:
+                costs[str(row["job_id"])] = max(0.0, float(raw_val))
+            except (TypeError, ValueError):
+                continue
+        return costs
 
     def list_reports(
         self,

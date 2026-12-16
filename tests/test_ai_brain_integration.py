@@ -816,3 +816,101 @@ class TestAiBrainUiOptionsAndCleanup:
             assert "💳 Paid" not in job_captions
 
         repo.close()
+
+    def test_regular_run_shows_cost_only_for_paid_in_jobs_reports_and_email(
+        self, tmp_path: Path
+    ) -> None:
+        from src.domain.models import ResearchReport, SourceCitation
+        from src.notifications.email_renderer import render_report_email_html
+
+        db_file = tmp_path / "ui_regular_paid_cost.db"
+        settings = AppSettings(sqlite_path=str(db_file), app_password="")
+        repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
+        repo.initialize_schema()
+
+        free_job = repo.create_job(ResearchRequest(topic="Regulärer Free Lauf", depth=ResearchDepth.FREE))
+        paid_job = repo.create_job(ResearchRequest(topic="Regulärer Paid Lauf", depth=ResearchDepth.PAID))
+        repo.claim_job(free_job.id, "w-free")
+        repo.claim_job(paid_job.id, "w-paid")
+
+        free_report = ResearchReport(
+            job_id=free_job.id,
+            title="Free Ergebnis",
+            topic=free_job.topic,
+            depth=ResearchDepth.FREE,
+            language="de",
+            executive_summary="Free Zusammenfassung.",
+            content_markdown="## Inhalt\nFree Fakten.",
+            citations=[SourceCitation(url="https://example.org/free", title="Free")],
+            duration_seconds=12,
+            estimated_cost_usd=0.0,
+            input_tokens=3000,
+            output_tokens=800,
+        )
+        paid_report = ResearchReport(
+            job_id=paid_job.id,
+            title="Paid Ergebnis",
+            topic=paid_job.topic,
+            depth=ResearchDepth.PAID,
+            language="de",
+            executive_summary="Paid Zusammenfassung.",
+            content_markdown="## Inhalt\nPaid Fakten.",
+            citations=[SourceCitation(url="https://example.org/paid", title="Paid")],
+            duration_seconds=35,
+            estimated_cost_usd=0.0215,
+            input_tokens=11000,
+            output_tokens=2900,
+        )
+        repo.mark_job_completed(free_job.id, free_report)
+        repo.mark_job_completed(paid_job.id, paid_report)
+
+        assert repo.get_report_costs([free_job.id, paid_job.id]) == {
+            free_job.id: pytest.approx(0.0),
+            paid_job.id: pytest.approx(0.0215),
+        }
+        assert repo.get_report_costs([]) == {}
+
+        paid_email = render_report_email_html(paid_report)
+        free_email = render_report_email_html(free_report)
+        assert "Kosten: $0.0215" in paid_email
+        assert "Kosten:" not in free_email
+        assert "$0.00" not in free_email
+
+        def _entry() -> None:
+            from src.ui.app import run_streamlit_app as _run
+
+            _run()
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("src.ui.app.load_app_settings", lambda: settings)
+            mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: True)
+            mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
+
+            at = AppTest.from_function(_entry).run()
+            assert not at.exception
+
+            # Jobs-Tab History: Kosten nur beim Paid-Job, kein $0-Bloat beim Free-Job
+            at.button(key="sidebar_nav_jobs").click().run()
+            assert not at.exception
+            job_captions = " ".join(c.value for c in at.main.caption)
+            assert "$0.0215" in job_captions
+            assert "$0.00" not in job_captions
+
+            # Reports-Tab: Paid-Bericht zeigt Kosten-Pill
+            at.query_params["job_id"] = paid_job.id
+            at.button(key="sidebar_nav_reports").click().run()
+            assert not at.exception
+            paid_md = " ".join(m.value for m in at.main.markdown)
+            assert "💵 $0.0215" in paid_md
+
+            # Reports-Tab: Free-Bericht zeigt keine $0-Kosten-Pill
+            at_free = AppTest.from_function(_entry)
+            at_free.query_params["tab"] = "reports"
+            at_free.query_params["job_id"] = free_job.id
+            at_free.run()
+            assert not at_free.exception
+            free_md = " ".join(m.value for m in at_free.main.markdown)
+            assert "💵" not in free_md
+            assert "$0.00" not in free_md
+
+        repo.close()

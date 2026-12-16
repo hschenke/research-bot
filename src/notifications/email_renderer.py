@@ -10,7 +10,9 @@ import markdown
 
 from src.config.constants import DEPTH_PROFILES
 from src.domain.domain_config import DomainConfig
+from src.domain.enums import ResearchDepth
 from src.domain.models import ResearchReport
+from src.research.mode_comparator import format_cost_usd
 from src.security.auth import generate_readonly_token
 from src.security.sanitization import sanitize_display_url, sanitize_markdown_links
 
@@ -103,6 +105,9 @@ def render_report_email_html(
     profile_label = html.escape(profile.label)
     duration_str = html.escape(format_duration_human(report.duration_seconds))
     sources_count = len(report.citations)
+    cost_meta = ""
+    if report.depth == ResearchDepth.PAID and report.estimated_cost_usd is not None:
+        cost_meta = f" &middot; Kosten: {html.escape(format_cost_usd(report.estimated_cost_usd))}"
     body_html = _render_safe_markdown_html(report.content_markdown)
 
     cta_block = ""
@@ -131,7 +136,7 @@ def render_report_email_html(
       </div>
       <h1 style="margin:0 0 10px 0;font-size:22px;line-height:1.3;color:#ffffff;">{safe_title}</h1>
       <div style="font-size:13px;color:#cbd5e1;">
-        {profile_label} &middot; Laufzeit: {duration_str} &middot; {sources_count} Web-Quellen ausgewertet
+        {profile_label} &middot; Laufzeit: {duration_str}{cost_meta} &middot; {sources_count} Web-Quellen ausgewertet
       </div>
     </div>
     <div style="padding:30px 32px;">

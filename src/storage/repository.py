@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from src.config.constants import (
@@ -278,6 +279,9 @@ class SqlResearchRepository(ResearchRepository):
 
     def get_report(self, job_id: str) -> ResearchReport | None:
         return self._report_store.get_report(job_id)
+
+    def get_report_costs(self, job_ids: Sequence[str]) -> dict[str, float]:
+        return self._report_store.get_report_costs(job_ids)
 
     def list_reports(
         self,

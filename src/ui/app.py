@@ -7,6 +7,7 @@ import streamlit as st
 from src.__version__ import __version__
 from src.config.settings import AppSettings, load_app_settings
 from src.domain.domain_config import DomainConfig
+from src.research.brain_client import get_installed_ai_brain_version
 from src.storage.base_repository import ResearchRepository
 from src.storage.factory import create_repository
 from src.ui.auth_view import (
@@ -149,6 +150,9 @@ def run_streamlit_app() -> None:
     render_launch_lock_bridge()
 
     st.sidebar.markdown(f"### 🔬 Research-Bot `v{__version__}`")
+    brain_version = get_installed_ai_brain_version()
+    if brain_version:
+        st.sidebar.caption(f"AI-Brain `v{brain_version}`")
 
     settings: AppSettings = load_app_settings()
     role = determine_session_role(settings)

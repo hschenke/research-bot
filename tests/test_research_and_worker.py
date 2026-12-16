@@ -320,10 +320,22 @@ class TestFormattingVerificationEmailAndWorker:
         dispatcher = JobDispatcher(cloud_settings)
         mock_runner = MagicMock()
         with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("src.worker.dispatcher.is_ai_brain_tier_compatible", lambda: True)
             mp.setattr("src.worker.dispatcher.get_shared_local_runner", lambda _s: mock_runner)
             label = dispatcher.dispatch("job_free_1", depth=ResearchDepth.FREE)
             assert "Turbo-Worker" in label
             mock_runner.submit_job.assert_called_once_with("job_free_1")
+
+        mock_runner_stale = MagicMock()
+        with pytest.MonkeyPatch.context() as mp:
+            gh_trigger_mock = MagicMock()
+            mp.setattr("src.worker.dispatcher.is_ai_brain_tier_compatible", lambda: False)
+            mp.setattr("src.worker.dispatcher.get_shared_local_runner", lambda _s: mock_runner_stale)
+            mp.setattr(GitHubActionsDispatcher, "trigger_workflow", gh_trigger_mock)
+            stale_label = dispatcher.dispatch("job_free_stale", depth=ResearchDepth.FREE)
+            assert "GitHub Actions" in stale_label
+            gh_trigger_mock.assert_called_once_with("job_free_stale")
+            mock_runner_stale.submit_job.assert_not_called()
 
         gh = GitHubActionsDispatcher(cloud_settings)
         assert gh.cancel_workflow_for_worker("local-thread") is False

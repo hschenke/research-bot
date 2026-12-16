@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Sequence
+from importlib import metadata as importlib_metadata
 from typing import Any
 
 from src.config.constants import CANCEL_POLL_SLICE_SECONDS
@@ -39,6 +40,16 @@ def normalize_brain_tier(raw_tier: str | None) -> str:
     return _LEGACY_TIER_MAP.get(cleaned, "free")
 
 
+def get_installed_ai_brain_version() -> str:
+    """Liest die im aktuellen Container installierte Version von `bot-dashboard` (`ai_brain`)."""
+    try:
+        return importlib_metadata.version("bot-dashboard").strip()
+    except importlib_metadata.PackageNotFoundError:
+        return ""
+    except Exception:
+        return ""
+
+
 def get_supported_brain_tiers() -> frozenset[str]:
     """Liest die vom installierten `ai_brain`-Paket unterstützten `BrainTier`-Werte aus."""
     try:
@@ -47,6 +58,36 @@ def get_supported_brain_tiers() -> frozenset[str]:
         return frozenset(str(member.value).strip().lower() for member in BrainTier)
     except Exception:
         return frozenset()
+
+
+def is_ai_brain_tier_compatible(
+    required_tiers: Sequence[str] = VALID_BRAIN_TIERS,
+    *,
+    supported_tiers: frozenset[str] | None = None,
+) -> bool:
+    """Prüft, ob das installierte `ai_brain`-Paket alle benötigten v0.44+-Tiers (`free`, `paid`) kennt."""
+    available = get_supported_brain_tiers() if supported_tiers is None else supported_tiers
+    if not available:
+        return True
+    return all(str(tier).strip().lower() in available for tier in required_tiers)
+
+
+def build_stale_ai_brain_warning(*, github_worker_active: bool) -> str | None:
+    """Liefert eine klare Handlungsanweisung, wenn der Streamlit-Container noch eine alte `ai_brain`-Version lädt."""
+    if is_ai_brain_tier_compatible():
+        return None
+    ver = get_installed_ai_brain_version()
+    ver_tag = f" (v{ver})" if ver else ""
+    if github_worker_active:
+        return (
+            f"⚠️ Veraltetes AI-Brain im App-Container{ver_tag}: Bitte in Streamlit Cloud einmal "
+            "**Manage app → ⋮ → Reboot app** ausführen. Bis dahin laufen auch Free-Jobs automatisch "
+            "über den GitHub-Actions-Worker."
+        )
+    return (
+        f"⚠️ Veraltetes AI-Brain im App-Container{ver_tag}: Bitte in Streamlit Cloud einmal "
+        "**Manage app → ⋮ → Reboot app** ausführen (erforderlich für v0.44+)."
+    )
 
 
 def resolve_runtime_brain_tier(

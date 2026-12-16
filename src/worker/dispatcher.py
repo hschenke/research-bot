@@ -11,6 +11,10 @@ from src.config.constants import AUTO_RECOVERY_CHECK_INTERVAL_SECONDS
 from src.config.settings import AppSettings
 from src.domain.enums import JobStatus, ResearchDepth, WorkerMode
 from src.domain.exceptions import DispatchError
+from src.research.brain_client import (
+    get_installed_ai_brain_version,
+    is_ai_brain_tier_compatible,
+)
 from src.storage.base_repository import ResearchRepository
 from src.worker.github_dispatcher import GitHubActionsDispatcher
 from src.worker.local_runner import get_shared_local_runner
@@ -59,9 +63,15 @@ class JobDispatcher:
         - `PAID` läuft über GitHub Actions (falls konfiguriert) mit lokalem Fallback.
         """
         if self._settings.worker_mode == WorkerMode.AUTO and depth == ResearchDepth.FREE:
-            runner = get_shared_local_runner(self._settings)
-            runner.submit_job(job_id)
-            return "Lokaler Turbo-Worker (Sofortstart ohne Cloud-Bootzeit)"
+            if is_ai_brain_tier_compatible():
+                runner = get_shared_local_runner(self._settings)
+                runner.submit_job(job_id)
+                return "Lokaler Turbo-Worker (Sofortstart ohne Cloud-Bootzeit)"
+            logger.warning(
+                "Lokales ai_brain (%s) unterstützt aktuelle Tiers nicht – prüfe GitHub-Actions-Worker für Free-Job '%s'.",
+                get_installed_ai_brain_version() or "unbekannt",
+                job_id,
+            )
 
         effective_mode = resolve_effective_worker_mode(self._settings)
         if effective_mode == WorkerMode.GITHUB:

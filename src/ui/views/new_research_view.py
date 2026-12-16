@@ -7,13 +7,13 @@ import streamlit as st
 from src.config.domain_loader import load_default_domain_config
 from src.config.settings import AppSettings
 from src.domain.domain_config import DomainConfig
-from src.domain.enums import AuthRole, ResearchDepth
+from src.domain.enums import AuthRole, ResearchDepth, WorkerMode
 from src.domain.exceptions import DispatchError, InputValidationError, ResearchBotError
-from src.research.brain_client import is_ai_brain_configured
+from src.research.brain_client import build_stale_ai_brain_warning, is_ai_brain_configured
 from src.security.sanitization import validate_research_request
 from src.storage.base_repository import ResearchRepository
 from src.ui.launch_overlay import run_with_page_lock
-from src.worker.dispatcher import JobDispatcher
+from src.worker.dispatcher import JobDispatcher, resolve_effective_worker_mode
 
 
 def render_new_research_view(
@@ -32,6 +32,12 @@ def render_new_research_view(
     brain_ready = is_ai_brain_configured()
     if not brain_ready:
         st.warning("⚠️ Kein `AI_BRAIN_KEY` in `.env` oder `st.secrets` konfiguriert.")
+    elif (
+        stale_notice := build_stale_ai_brain_warning(
+            github_worker_active=resolve_effective_worker_mode(settings) == WorkerMode.GITHUB,
+        )
+    ):
+        st.warning(stale_notice)
 
     depth_options = list(ResearchDepth)
     default_depth_idx = (

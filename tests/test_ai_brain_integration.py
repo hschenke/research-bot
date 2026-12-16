@@ -517,6 +517,33 @@ class TestBrainGatewayAndFactory:
         assert text_calls[0] == {"tier": "fast", "free_only": True}
         assert text_calls[1] == {"tier": "deep", "free_only": False}
 
+    def test_tier_compatibility_and_stale_warning_helpers(self) -> None:
+        from src.research.brain_client import (
+            build_stale_ai_brain_warning,
+            get_installed_ai_brain_version,
+            is_ai_brain_tier_compatible,
+        )
+
+        assert is_ai_brain_tier_compatible(supported_tiers=frozenset({"free", "paid"})) is True
+        assert is_ai_brain_tier_compatible(supported_tiers=frozenset()) is True
+        assert is_ai_brain_tier_compatible(supported_tiers=frozenset({"fast", "standard", "deep"})) is False
+
+        installed_ver = get_installed_ai_brain_version()
+        assert isinstance(installed_ver, str) and installed_ver != ""
+
+        with patch("src.research.brain_client.is_ai_brain_tier_compatible", return_value=True):
+            assert build_stale_ai_brain_warning(github_worker_active=True) is None
+
+        with (
+            patch("src.research.brain_client.is_ai_brain_tier_compatible", return_value=False),
+            patch("src.research.brain_client.get_installed_ai_brain_version", return_value="0.43.0"),
+        ):
+            gh_warn = build_stale_ai_brain_warning(github_worker_active=True)
+            local_warn = build_stale_ai_brain_warning(github_worker_active=False)
+            assert gh_warn is not None and "0.43.0" in gh_warn and "Reboot app" in gh_warn
+            assert "GitHub-Actions-Worker" in gh_warn
+            assert local_warn is not None and "0.43.0" in local_warn and "GitHub-Actions-Worker" not in local_warn
+
 
 class TestSinglePassAndEnrichmentPipeline:
     def test_clean_search_query_never_glues_multiple_queries_and_preserves_focus_hints(self) -> None:

@@ -14,7 +14,7 @@ from src.domain.benchmark_models import (
     parse_benchmark_verdict,
 )
 from src.domain.domain_config import DomainConfig
-from src.domain.enums import AuthRole, JobStatus, ResearchDepth
+from src.domain.enums import AuthRole, JobStatus, ResearchDepth, WorkerMode
 from src.domain.exceptions import InputValidationError, ResearchBotError
 from src.domain.models import ResearchJob, ResearchReport
 from src.research.benchmark_launcher import (
@@ -22,7 +22,7 @@ from src.research.benchmark_launcher import (
     launch_two_mode_benchmark,
     stop_benchmark_run,
 )
-from src.research.brain_client import is_ai_brain_configured
+from src.research.brain_client import build_stale_ai_brain_warning, is_ai_brain_configured
 from src.research.mode_comparator import (
     build_comparison_summary,
     evaluate_benchmark_with_ai_brain,
@@ -39,7 +39,7 @@ from src.ui.views.benchmark_components import (
     render_mode_overview_cards,
     render_source_coverage,
 )
-from src.worker.dispatcher import JobDispatcher
+from src.worker.dispatcher import JobDispatcher, resolve_effective_worker_mode
 
 
 def render_benchmark_view(
@@ -102,6 +102,12 @@ def _render_launch_form(
     brain_ready = is_ai_brain_configured()
     if not brain_ready:
         st.warning("Kein `AI_BRAIN_KEY` konfiguriert. Bitte in `.env` oder `st.secrets` hinterlegen.")
+    elif (
+        stale_notice := build_stale_ai_brain_warning(
+            github_worker_active=resolve_effective_worker_mode(settings) == WorkerMode.GITHUB,
+        )
+    ):
+        st.warning(stale_notice)
 
     format_keys = list(cfg.report_formats.keys())
     default_fmt_idx = (

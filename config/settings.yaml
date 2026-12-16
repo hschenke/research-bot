@@ -1,5 +1,5 @@
 # Zentrale Fachlogik-, Prompt- und Anwendungskonfiguration für Research-Bot (100 % AI-Brain).
-# Die 2 Modi (`free`, `paid`) steuern 1:1 Recherche-Umfang und AI-Brain-Tier.
+# `free` und `paid` nutzen exakt dieselben Recherche-Regeln – einziger Unterschied ist das AI-Brain-Tier.
 
 default_language: "de"
 default_depth: "free"
@@ -81,11 +81,11 @@ report_formats:
 depth_profiles:
   free:
     label: "🆓 Free"
-    subtopic_count: 4
-    target_word_range: "350–650 Wörter"
-    max_subtopic_bullets: 6
+    subtopic_count: 5
+    target_word_range: "550–950 Wörter"
+    max_subtopic_bullets: 8
     parallel_subtopics: 3
-    max_enrichment_queries: 2
+    max_enrichment_queries: 5
     enable_deep_baseline: false
     deep_detail_mode: false
   paid:

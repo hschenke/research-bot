@@ -581,11 +581,14 @@ class TestSinglePassAndEnrichmentPipeline:
         job = repo.create_job(req)
 
         brain = _FakeBrain(
-            subtopic_count=4,
+            subtopic_count=5,
             enrichment_queries=[
                 "Festkörperbatterie Energiedichte 2026",
                 "Festkörperbatterie Kosten kWh 2026",
-                "Dritte Query wird durch Free-Limit 2 gekappt",
+                "Festkörperbatterie Ladezeit Zyklen 2026",
+                "Festkörperbatterie Hersteller Serienstart",
+                "Festkörperbatterie Sicherheit Brandtest",
+                "Sechste Query wird durch Limit 5 gekappt",
             ],
         )
         gw = BrainResearchGateway(brain=brain)
@@ -596,10 +599,10 @@ class TestSinglePassAndEnrichmentPipeline:
         ask_calls = [k for n, k in brain.calls if n == "ask"]
         search_calls = [k for n, k in brain.calls if n == "search"]
         text_calls = [k for n, k in brain.calls if n == "generate_text"]
-        # Free: 1 Plan + 1 Gap-Audit + 1 Synthese = 3 structured; 4 Subtopics; max 2 Enrichment-Suchen
+        # Free nutzt dieselben Recherche-Regeln wie Paid: 3 structured, 5 Subtopics, max 5 Enrichment-Suchen
         assert len(struct_calls) == 3
-        assert len(ask_calls) == 4
-        assert len(search_calls) == 2
+        assert len(ask_calls) == 5
+        assert len(search_calls) == 5
         assert len(text_calls) == 1
         assert all(
             c["tier"] == "free"

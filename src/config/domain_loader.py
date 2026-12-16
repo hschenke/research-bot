@@ -170,6 +170,20 @@ def sanitize_legacy_overrides(overrides: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def _unify_depth_profiles(merged_dict: dict[str, Any]) -> None:
+    """Synchronisiert gespeicherte `free`- und `paid`-Regeln auf die gemeinsame Basis (einziger Unterschied: Tier)."""
+    profiles = merged_dict.get("depth_profiles")
+    if not isinstance(profiles, dict):
+        return
+    free_prof = profiles.get("free")
+    paid_prof = profiles.get("paid")
+    if not (isinstance(free_prof, dict) and isinstance(paid_prof, dict)):
+        return
+    free_label = free_prof.get("label", "🆓 Free")
+    shared_rules = {k: v for k, v in paid_prof.items() if k != "label"}
+    profiles["free"] = {"label": free_label, **shared_rules}
+
+
 def merge_domain_config(
     default_cfg: DomainConfig,
     overrides: dict[str, Any] | None,
@@ -180,6 +194,7 @@ def merge_domain_config(
     base_dict = default_cfg.model_dump(mode="json")
     sanitized_overrides = sanitize_legacy_overrides(overrides)
     merged_dict = deep_merge_dicts(base_dict, sanitized_overrides)
+    _unify_depth_profiles(merged_dict)
     try:
         return DomainConfig.model_validate(merged_dict)
     except Exception as exc:

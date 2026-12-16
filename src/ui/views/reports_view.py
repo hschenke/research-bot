@@ -22,6 +22,9 @@ from src.storage.base_repository import ResearchRepository
 from src.ui.date_formatter import format_datetime_german
 from src.ui.table_renderer import render_markdown_with_interactive_tables
 
+_REPORTS_SELECT_KEY: str = "reports_selected_job_id"
+_LAST_QP_REPORT_KEY: str = "_last_seen_qp_report_id"
+
 
 def render_reports_view(
     settings: AppSettings,
@@ -45,21 +48,30 @@ def render_reports_view(
         st.info("Keine Reports gefunden.")
         return
 
-    preselected_id = str(st.query_params.get("job_id", "") or "").strip()
     report_ids = [r.job_id for r in reports]
-    default_index = report_ids.index(preselected_id) if preselected_id in report_ids else 0
+    report_by_id = {r.job_id: r for r in reports}
+    preselected_id = str(st.query_params.get("job_id", "") or "").strip()
+    last_qp = st.session_state.get(_LAST_QP_REPORT_KEY)
+    if preselected_id in report_by_id and preselected_id != last_qp:
+        st.session_state[_REPORTS_SELECT_KEY] = preselected_id
+        st.session_state[_LAST_QP_REPORT_KEY] = preselected_id
+    elif st.session_state.get(_REPORTS_SELECT_KEY) not in report_by_id:
+        st.session_state[_REPORTS_SELECT_KEY] = preselected_id if preselected_id in report_by_id else report_ids[0]
 
     with col_sel:
-        selected_report = st.selectbox(
+        selected_id = st.selectbox(
             f"📚 Reports ({len(reports)})",
-            options=reports,
-            index=default_index,
-            format_func=lambda r: (
-                f"{r.title}  ·  {format_datetime_german(r.created_at)} · {cfg.get_depth_profile(r.depth).label}"
+            options=report_ids,
+            key=_REPORTS_SELECT_KEY,
+            format_func=lambda jid: (
+                f"{report_by_id[jid].title}  ·  {format_datetime_german(report_by_id[jid].created_at)} · "
+                f"{cfg.get_depth_profile(report_by_id[jid].depth).label}"
             ),
         )
 
+    selected_report = report_by_id.get(str(selected_id or ""))
     if selected_report is not None:
+        st.session_state[_LAST_QP_REPORT_KEY] = selected_report.job_id
         if st.query_params.get("job_id") != selected_report.job_id:
             st.query_params["job_id"] = selected_report.job_id
         _render_single_report(
@@ -143,6 +155,10 @@ def _render_single_report(
         with btn_cols[col_idx]:
             if st.button("🗑️", key=f"del_rep_{report.job_id}", help="Report löschen"):
                 repository.delete_job_and_report(report.job_id)
+                st.session_state.pop(_REPORTS_SELECT_KEY, None)
+                st.session_state.pop(_LAST_QP_REPORT_KEY, None)
+                if "job_id" in st.query_params:
+                    del st.query_params["job_id"]
                 st.rerun()
 
     with st.container(border=True):

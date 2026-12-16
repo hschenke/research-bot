@@ -19,13 +19,23 @@ def render_depth_profiles_tab(
     repository: ResearchRepository,
     is_admin: bool,
 ) -> None:
-    """Rendert die 2 Single-Pass Depth-Profile (`Free` & `Paid`) vollständig editierbar."""
+    """Rendert die gemeinsamen Recherche-Regeln für `Free` & `Paid` (einziger Unterschied: AI-Brain-Tier)."""
+    st.caption(
+        "Free und Paid nutzen exakt dieselben Recherche-Regeln – "
+        "einziger Unterschied ist das AI-Brain-Tier (Free vs. Paid)."
+    )
+    canonical = cfg.depth_profiles.get(ResearchDepth.PAID) or next(iter(cfg.depth_profiles.values()))
+    free_label_cur = cfg.get_depth_profile(ResearchDepth.FREE).label
+    paid_label_cur = cfg.get_depth_profile(ResearchDepth.PAID).label
+
     with st.form("form_depth_profiles", clear_on_submit=False):
-        updated_depths: dict[ResearchDepth, DepthProfileConfig] = {}
-        for depth in ResearchDepth:
-            prof = cfg.depth_profiles.get(depth) or next(iter(cfg.depth_profiles.values()))
-            with st.expander(f"{prof.label} (`{depth.value}`)", expanded=False):
-                updated_depths[depth] = _render_single_depth_inputs(depth, prof, is_admin)
+        with st.expander("⚙️ Gemeinsame Recherche-Regeln (`Free` & `Paid`)", expanded=False):
+            free_lbl, paid_lbl, shared_prof = _render_shared_depth_inputs(
+                canonical=canonical,
+                free_label=free_label_cur,
+                paid_label=paid_label_cur,
+                is_admin=is_admin,
+            )
 
         saved = st.form_submit_button(
             "💾 Depth Profiles speichern",
@@ -35,36 +45,53 @@ def render_depth_profiles_tab(
         )
 
     if saved and is_admin:
+        updated_depths: dict[ResearchDepth, DepthProfileConfig] = {
+            ResearchDepth.FREE: shared_prof.model_copy(update={"label": free_lbl}),
+            ResearchDepth.PAID: shared_prof.model_copy(update={"label": paid_lbl}),
+        }
         persist_config_update(repository, cfg.model_copy(update={"depth_profiles": updated_depths}))
 
 
-def _render_single_depth_inputs(
-    depth: ResearchDepth,
-    prof: DepthProfileConfig,
+def _render_shared_depth_inputs(
+    canonical: DepthProfileConfig,
+    free_label: str,
+    paid_label: str,
     is_admin: bool,
-) -> DepthProfileConfig:
-    k = depth.value
-    r1c1, r1c2 = st.columns(2)
-    with r1c1:
-        lbl = st.text_input("Label", value=prof.label, disabled=not is_admin, key=f"dcfg_dp_lbl_{k}")
-    with r1c2:
-        words = st.text_input("Target Words", value=prof.target_word_range, disabled=not is_admin, key=f"dcfg_dp_w_{k}")
+) -> tuple[str, str, DepthProfileConfig]:
+    l1, l2, l3 = st.columns(3)
+    with l1:
+        free_lbl = st.text_input("Free Label", value=free_label, disabled=not is_admin, key="dcfg_dp_lbl_free")
+    with l2:
+        paid_lbl = st.text_input("Paid Label", value=paid_label, disabled=not is_admin, key="dcfg_dp_lbl_paid")
+    with l3:
+        words = st.text_input(
+            "Target Words",
+            value=canonical.target_word_range,
+            disabled=not is_admin,
+            key="dcfg_dp_w_shared",
+        )
 
     r2c1, r2c2, r2c3, r2c4 = st.columns(4)
     with r2c1:
-        sub_cnt = st.number_input("Max. Subtopics", 1, 20, prof.subtopic_count, disabled=not is_admin, key=f"dcfg_dp_sc_{k}")
+        sub_cnt = st.number_input(
+            "Max. Subtopics", 1, 20, canonical.subtopic_count, disabled=not is_admin, key="dcfg_dp_sc_shared"
+        )
     with r2c2:
-        bullets = st.number_input("Bullets/Subtopic", 1, 15, prof.max_subtopic_bullets, disabled=not is_admin, key=f"dcfg_dp_bl_{k}")
+        bullets = st.number_input(
+            "Bullets/Subtopic", 1, 15, canonical.max_subtopic_bullets, disabled=not is_admin, key="dcfg_dp_bl_shared"
+        )
     with r2c3:
-        par = st.number_input("Parallel Workers", 1, 6, prof.parallel_subtopics, disabled=not is_admin, key=f"dcfg_dp_p_{k}")
+        par = st.number_input(
+            "Parallel Workers", 1, 6, canonical.parallel_subtopics, disabled=not is_admin, key="dcfg_dp_p_shared"
+        )
     with r2c4:
         enrich_q = st.number_input(
             "Fact-Enrichment",
             0,
             10,
-            prof.max_enrichment_queries,
+            canonical.max_enrichment_queries,
             disabled=not is_admin,
-            key=f"dcfg_dp_eq_{k}",
+            key="dcfg_dp_eq_shared",
             help="Parallele Einzel-Entitäts-Abfragen für fehlende Bewertungen, Preise, Adressen & Links (0 = reiner Single-Pass).",
         )
 
@@ -72,22 +99,22 @@ def _render_single_depth_inputs(
     with r3c1:
         deep_base = st.checkbox(
             "🔬 Deep Baseline",
-            value=prof.enable_deep_baseline,
+            value=canonical.enable_deep_baseline,
             disabled=not is_admin,
-            key=f"dcfg_dp_db_{k}",
+            key="dcfg_dp_db_shared",
             help="1 kompakte Voranalyse vor den Teilthemen für breiteren Überblick",
         )
     with r3c2:
         deep_detail = st.checkbox(
             "🧠 Deep Detail-Prompt",
-            value=prof.deep_detail_mode,
+            value=canonical.deep_detail_mode,
             disabled=not is_admin,
-            key=f"dcfg_dp_dd_{k}",
+            key="dcfg_dp_dd_shared",
             help="Nutzt den erweiterten Analyse-Prompt (Benchmarks, Risiken, Primärquellen)",
         )
 
-    return DepthProfileConfig(
-        label=lbl,
+    shared_prof = DepthProfileConfig(
+        label=paid_lbl,
         subtopic_count=int(sub_cnt),
         target_word_range=words,
         max_subtopic_bullets=int(bullets),
@@ -96,6 +123,7 @@ def _render_single_depth_inputs(
         enable_deep_baseline=deep_base,
         deep_detail_mode=deep_detail,
     )
+    return free_lbl, paid_lbl, shared_prof
 
 
 def render_app_and_limits_tab(

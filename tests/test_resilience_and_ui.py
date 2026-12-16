@@ -385,3 +385,59 @@ def test_admin_cookie_persists_across_reload_even_when_percent_encoded(tmp_path:
         assert any("Prüfe Sitzung" in c.value for c in at_probe.caption)
 
     repo.close()
+
+
+def test_reports_view_switches_report_on_first_selection(tmp_path: Path) -> None:
+    db_file = tmp_path / "ui_reports_switch.db"
+    settings = AppSettings(sqlite_path=str(db_file), app_password="")
+    repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
+    repo.initialize_schema()
+
+    job1 = repo.create_job(ResearchRequest(topic="Erstes Thema", depth=ResearchDepth.PAID))
+    job2 = repo.create_job(ResearchRequest(topic="Zweites Thema", depth=ResearchDepth.FREE))
+    for job, title, body in (
+        (job1, "Erster Bericht Titel", "Eindeutiger Inhalt Nummer Eins."),
+        (job2, "Zweiter Bericht Titel", "Eindeutiger Inhalt Nummer Zwei."),
+    ):
+        assert repo.claim_job(job.id, worker_id="worker-1") is True
+        repo.mark_job_completed(
+            job.id,
+            ResearchReport(
+                job_id=job.id,
+                topic=job.topic,
+                title=title,
+                executive_summary="Kurz",
+                content_markdown=f"# {title}\n\n{body}",
+                citations=[SourceCitation(url="https://example.org", title="Example")],
+                depth=job.depth,
+                language=job.language,
+                duration_seconds=12,
+                created_at=job.created_at,
+            ),
+        )
+
+    def _entry() -> None:
+        from src.ui.app import run_streamlit_app as _run
+
+        _run()
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("src.ui.app.load_app_settings", lambda: settings)
+        mp.setattr("src.ui.views.new_research_view.is_ai_brain_configured", lambda: True)
+        mp.setattr("src.ui.views.active_jobs_view.JobDispatcher.auto_recover_stale_jobs", lambda *_a, **_kw: 0)
+
+        at = AppTest.from_function(_entry).run()
+        at.button(key="sidebar_nav_reports").click().run()
+        assert not at.exception
+
+        first_selected = at.selectbox(key="reports_selected_job_id").value
+        other_id = job2.id if first_selected == job1.id else job1.id
+        other_body = "Eindeutiger Inhalt Nummer Zwei." if other_id == job2.id else "Eindeutiger Inhalt Nummer Eins."
+
+        at.selectbox(key="reports_selected_job_id").select(other_id).run()
+        assert not at.exception
+        assert at.selectbox(key="reports_selected_job_id").value == other_id
+        assert at.query_params["job_id"] == other_id
+        assert any(other_body in m.value for m in at.markdown)
+
+    repo.close()

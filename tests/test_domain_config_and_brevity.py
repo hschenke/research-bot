@@ -11,6 +11,7 @@ from src.config.domain_loader import (
     compute_config_overrides,
     dump_domain_config_yaml,
     load_default_domain_config,
+    merge_domain_config,
     render_prompt_template,
 )
 from src.config.settings import AppSettings
@@ -213,14 +214,36 @@ def test_depth_profiles_scale_cleanly_for_free_and_paid() -> None:
     free = cfg.get_depth_profile(ResearchDepth.FREE)
     paid = cfg.get_depth_profile(ResearchDepth.PAID)
 
-    assert free.subtopic_count < paid.subtopic_count
-    assert free.max_enrichment_queries == 2
-    assert paid.max_enrichment_queries == 5
+    assert free.label == "🆓 Free"
+    assert paid.label == "💎 Paid"
+    assert free.subtopic_count == paid.subtopic_count == 5
+    assert free.target_word_range == paid.target_word_range
+    assert free.max_subtopic_bullets == paid.max_subtopic_bullets == 8
+    assert free.parallel_subtopics == paid.parallel_subtopics == 3
+    assert free.max_enrichment_queries == paid.max_enrichment_queries == 5
     assert free.enable_deep_baseline is False
     assert paid.enable_deep_baseline is False
+    assert free.deep_detail_mode is False
+    assert paid.deep_detail_mode is False
+
+    unified = merge_domain_config(
+        cfg,
+        {
+            "depth_profiles": {
+                "free": {"label": "🆓 Custom Free", "subtopic_count": 3, "max_enrichment_queries": 1},
+                "paid": {"label": "💎 Custom Paid", "subtopic_count": 6, "max_enrichment_queries": 7},
+            }
+        },
+    )
+    u_free = unified.get_depth_profile(ResearchDepth.FREE)
+    u_paid = unified.get_depth_profile(ResearchDepth.PAID)
+    assert u_free.label == "🆓 Custom Free"
+    assert u_paid.label == "💎 Custom Paid"
+    assert u_free.subtopic_count == u_paid.subtopic_count == 6
+    assert u_free.max_enrichment_queries == u_paid.max_enrichment_queries == 7
 
     for depth, expected_min, expected_max in (
-        (ResearchDepth.FREE, 3, 4),
+        (ResearchDepth.FREE, 4, 5),
         (ResearchDepth.PAID, 4, 5),
     ):
         job = ResearchJob(id=f"j_{depth.value}", topic="QKD", depth=depth, report_format="compact", language="de")

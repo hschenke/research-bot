@@ -86,6 +86,14 @@ def map_row_to_report(row: dict[str, Any]) -> ResearchReport:
         if isinstance(item, dict) and item.get("url")
     ]
 
+    raw_cost = row.get("estimated_cost_usd")
+    parsed_cost: float | None = None
+    if raw_cost is not None:
+        try:
+            parsed_cost = max(0.0, float(raw_cost))
+        except (TypeError, ValueError):
+            parsed_cost = None
+
     return ResearchReport(
         job_id=str(row["job_id"]),
         title=str(row["title"]),
@@ -97,6 +105,10 @@ def map_row_to_report(row: dict[str, Any]) -> ResearchReport:
         content_markdown=str(row.get("content_markdown") or ""),
         citations=citations,
         duration_seconds=int(row.get("duration_seconds") or 0),
+        estimated_cost_usd=parsed_cost,
+        input_tokens=max(0, int(row.get("input_tokens") or 0)),
+        output_tokens=max(0, int(row.get("output_tokens") or 0)),
+        thought_tokens=max(0, int(row.get("thought_tokens") or 0)),
         created_at=str(row.get("created_at") or ""),
     )
 

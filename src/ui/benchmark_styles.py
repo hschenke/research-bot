@@ -36,14 +36,16 @@ _BENCHMARK_CSS = """
       color: var(--bm-ink) !important;
       margin: 0 0 0.45rem 0 !important;
       padding: 0 !important;
+      text-wrap: balance;
   }
   .bm-subtitle {
       font-family: 'Inter', sans-serif;
       font-size: var(--bm-text-body);
       line-height: 1.5;
       color: var(--bm-ink-muted);
-      max-width: 65ch;
+      max-width: none;
       margin: 0;
+      text-wrap: pretty;
   }
 
   .bm-section-title {
@@ -54,6 +56,7 @@ _BENCHMARK_CSS = """
       color: var(--bm-ink) !important;
       margin: 1.5rem 0 0.75rem 0 !important;
       padding: 0 !important;
+      text-wrap: balance;
   }
 
   .bm-mode-grid {
@@ -102,6 +105,7 @@ _BENCHMARK_CSS = """
       display: flex;
       justify-content: space-between;
       align-items: baseline;
+      gap: 0.75rem;
       padding: 0.35rem 0;
       border-top: 1px solid var(--bm-surface-subtle);
       font-size: var(--bm-text-body);
@@ -109,11 +113,14 @@ _BENCHMARK_CSS = """
   .bm-kv-label {
       color: var(--bm-ink-muted);
       font-size: var(--bm-text-sm);
+      min-width: 0;
   }
   .bm-kv-val {
       font-weight: 600;
       color: var(--bm-ink);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
   }
 
   .bm-bar-wrap {
@@ -205,8 +212,9 @@ _BENCHMARK_CSS = """
       font-size: var(--bm-text-body);
       line-height: 1.55;
       color: var(--bm-ink);
-      max-width: 65ch;
+      max-width: 78ch;
       margin: 0 0 0.75rem 0;
+      text-wrap: pretty;
   }
   .bm-diff-list {
       margin: 0 0 0.9rem 1.1rem;
@@ -214,7 +222,8 @@ _BENCHMARK_CSS = """
       font-size: var(--bm-text-body);
       line-height: 1.5;
       color: var(--bm-ink);
-      max-width: 65ch;
+      max-width: 78ch;
+      text-wrap: pretty;
   }
   .bm-diff-list li {
       margin-bottom: 0.25rem;
@@ -246,7 +255,8 @@ _BENCHMARK_CSS = """
       font-size: var(--bm-text-body);
   }
   .bm-eval-list {
-      margin: 0.25rem 0 0.55rem 1.05rem;
+      list-style: none;
+      margin: 0.25rem 0 0.55rem 0;
       padding: 0;
       font-size: var(--bm-text-body);
       line-height: 1.45;
@@ -331,6 +341,17 @@ _BENCHMARK_CSS = """
       }
   }
   @media (max-width: 640px) {
+      .bm-mode-col {
+          padding: 0.9rem 0.95rem;
+      }
+      .bm-matrix th,
+      .bm-matrix td {
+          padding: 0.55rem 0.65rem;
+          font-size: 0.875rem;
+      }
+      .bm-matrix td:not(:first-child) {
+          white-space: nowrap;
+      }
       .bm-domain-grid {
           grid-template-columns: 1fr;
       }

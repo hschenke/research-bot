@@ -1,3 +1,3 @@
 """Zentrale Versionsdefinition (Semantic Versioning)."""
 
-__version__: str = "0.21.8"
+__version__: str = "0.22.0"

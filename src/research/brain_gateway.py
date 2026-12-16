@@ -12,7 +12,7 @@ from typing import Any, Protocol, TypeVar
 from pydantic import BaseModel
 
 from src.domain.exceptions import JobCancelledError, LLMProviderError
-from src.domain.models import SourceCitation
+from src.domain.models import SourceCitation, UsageTelemetry
 from src.research.brain_client import (
     BRAIN_CALLER_NAME,
     connect_ai_brain,
@@ -40,6 +40,44 @@ def _supports_kwarg(fn: Any, kwarg_name: str) -> bool:
         ):
             return True
     return False
+
+
+@dataclass
+class _UsageAccumulator:
+    """Thread-sicher über `_lock` verwalteter Laufzeit-Zähler für Token- & Kosten-Telemetrie."""
+
+    estimated_cost_usd: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    thought_tokens: int = 0
+    llm_calls: int = 0
+
+    def add_result(self, result: Any) -> None:
+        self.llm_calls += 1
+        if result is None:
+            return
+        try:
+            cost = float(getattr(result, "estimated_cost_usd", 0.0) or 0.0)
+            if cost > 0.0:
+                self.estimated_cost_usd += cost
+        except (TypeError, ValueError):
+            pass
+        for attr in ("input_tokens", "output_tokens", "thought_tokens"):
+            try:
+                val = int(getattr(result, attr, 0) or 0)
+                if val > 0:
+                    setattr(self, attr, getattr(self, attr) + val)
+            except (TypeError, ValueError):
+                pass
+
+    def snapshot(self) -> UsageTelemetry:
+        return UsageTelemetry(
+            estimated_cost_usd=round(self.estimated_cost_usd, 6),
+            input_tokens=self.input_tokens,
+            output_tokens=self.output_tokens,
+            thought_tokens=self.thought_tokens,
+            llm_calls=self.llm_calls,
+        )
 
 
 @dataclass(frozen=True)
@@ -109,6 +147,7 @@ class BrainResearchGateway:
         language: str = "de",
         owns_brain: bool | None = None,
         shared_warnings: list[str] | None = None,
+        shared_usage: _UsageAccumulator | None = None,
         shared_lock: threading.Lock | None = None,
     ) -> None:
         self._brain = brain if brain is not None else connect_ai_brain(caller=BRAIN_CALLER_NAME)
@@ -118,6 +157,7 @@ class BrainResearchGateway:
         self._on_action = on_action
         self._language = language
         self._warnings: list[str] = shared_warnings if shared_warnings is not None else []
+        self._usage: _UsageAccumulator = shared_usage if shared_usage is not None else _UsageAccumulator()
         self._lock = shared_lock if shared_lock is not None else threading.Lock()
 
     @property
@@ -135,6 +175,7 @@ class BrainResearchGateway:
         on_action: Callable[[str], None] | None = None,
         language: str | None = None,
         tier: str | None = None,
+        isolate_telemetry: bool = True,
     ) -> BrainResearchGateway:
         """Erzeugt eine leichtgewichtige Job-Sicht mit geteilter Brain-Verbindung und 1:1 Tier."""
         eff_tier = self._tier if tier is None else normalize_brain_tier(tier)
@@ -145,13 +186,14 @@ class BrainResearchGateway:
             on_action=on_action if on_action is not None else self._on_action,
             language=language or self._language,
             owns_brain=False,
-            shared_warnings=self._warnings,
-            shared_lock=self._lock,
+            shared_warnings=None if isolate_telemetry else self._warnings,
+            shared_usage=None if isolate_telemetry else self._usage,
+            shared_lock=None if isolate_telemetry else self._lock,
         )
 
     def with_action_callback(self, on_action: Callable[[str], None]) -> BrainResearchGateway:
-        """Erzeugt eine Sicht mit teilthemenspezifischer Live-Aktionsanzeige."""
-        return self.for_job(on_action=on_action)
+        """Erzeugt eine Sicht mit teilthemenspezifischer Live-Aktionsanzeige im selben Job-Scope."""
+        return self.for_job(on_action=on_action, isolate_telemetry=False)
 
     def _emit_action(self, text: str) -> None:
         if self._on_action is not None:
@@ -174,6 +216,15 @@ class BrainResearchGateway:
                 cleaned = str(item or "").strip()
                 if cleaned and cleaned not in self._warnings:
                     self._warnings.append(cleaned)
+
+    def _record_usage(self, result: Any) -> None:
+        with self._lock:
+            self._usage.add_result(result)
+
+    def get_usage_summary(self) -> UsageTelemetry:
+        """Liefert die bisher akkumulierte AI-Brain Token- und Kosten-Telemetrie dieses Jobs."""
+        with self._lock:
+            return self._usage.snapshot()
 
     def get_warnings(self) -> list[str]:
         """Liefert alle während des Laufs gesammelten AI-Brain-Warnungen."""
@@ -205,6 +256,7 @@ class BrainResearchGateway:
 
         self._check_cancelled()
         self._record_warnings(getattr(res, "warnings", ()))
+        self._record_usage(res)
         return GroundedGeneration(
             text=str(getattr(res, "text", "") or ""),
             citations=convert_brain_citations(getattr(res, "citations", ())),
@@ -216,22 +268,31 @@ class BrainResearchGateway:
         system_instruction: str,
         schema_cls: type[ModelT],
     ) -> ModelT:
-        """Führt eine strukturierte Schema-Abfrage über `brain.generate_structured(...)` aus."""
+        """Führt eine strukturierte Schema-Abfrage aus und erfasst Token- & Kosten-Telemetrie."""
         self._check_cancelled()
         self._emit_action(f"🧠 AI-Brain Strukturanalyse ({self._tier})...")
+        detailed_fn = getattr(self._brain, "generate_structured_with_details", None)
+        target_fn = detailed_fn if callable(detailed_fn) else self._brain.generate_structured
         kwargs: dict[str, Any] = {
             "tier": self._tier,
             "system_instruction": system_instruction,
         }
-        if _supports_kwarg(self._brain.generate_structured, "cancel_check"):
+        if _supports_kwarg(target_fn, "cancel_check"):
             kwargs["cancel_check"] = self._check_cancelled
         try:
+            if callable(detailed_fn):
+                res = detailed_fn(prompt, schema_cls, **kwargs)
+                self._check_cancelled()
+                self._record_warnings(getattr(res, "warnings", ()))
+                self._record_usage(res)
+                return res.parsed
             parsed, _model_used = self._brain.generate_structured(
                 prompt,
                 schema_cls,
                 **kwargs,
             )
             self._check_cancelled()
+            self._record_usage(None)
             return parsed
         except JobCancelledError:
             raise
@@ -265,6 +326,7 @@ class BrainResearchGateway:
         try:
             res = self._brain.ask(prompt, **ask_kwargs)
             self._check_cancelled()
+            self._record_usage(res)
             text = str(getattr(res, "text", "") or "").strip()
             if text:
                 self._record_warnings(getattr(res, "warnings", ()))

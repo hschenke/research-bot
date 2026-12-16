@@ -40,6 +40,10 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         content_markdown TEXT NOT NULL,
         citations_json TEXT NOT NULL DEFAULT '[]',
         duration_seconds INTEGER NOT NULL DEFAULT 0,
+        estimated_cost_usd REAL,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        thought_tokens INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
     );
     """,

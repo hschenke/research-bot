@@ -305,6 +305,17 @@ class ResearchOrchestrator:
             domain_config=domain_config,
             warnings=warnings,
         )
+        usage_fn = getattr(llm, "get_usage_summary", None)
+        if callable(usage_fn):
+            usage = usage_fn()
+            report = report.model_copy(
+                update={
+                    "estimated_cost_usd": usage.estimated_cost_usd,
+                    "input_tokens": usage.input_tokens,
+                    "output_tokens": usage.output_tokens,
+                    "thought_tokens": usage.thought_tokens,
+                }
+            )
         self._check_alive(job.id)
         completion_note = (
             f"Mit Teilergebnis abgeschlossen ({len(findings)}/{len(plan.subtopics)} Teilgebiete)."

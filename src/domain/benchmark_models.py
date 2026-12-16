@@ -51,6 +51,10 @@ class ModeReportMetrics(BaseModel):
     progress_percent: int = 0
     status_message: str = ""
     duration_seconds: int = 0
+    estimated_cost_usd: float | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    thought_tokens: int = 0
     word_count: int = 0
     section_count: int = 0
     table_count: int = 0

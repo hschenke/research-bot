@@ -61,6 +61,10 @@ class SqlResearchRepository(ResearchRepository):
             "ALTER TABLE research_jobs ADD COLUMN report_format TEXT NOT NULL DEFAULT 'compact'",
             "ALTER TABLE benchmark_runs ADD COLUMN free_job_id TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE benchmark_runs ADD COLUMN paid_job_id TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE research_reports ADD COLUMN estimated_cost_usd REAL",
+            "ALTER TABLE research_reports ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE research_reports ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE research_reports ADD COLUMN thought_tokens INTEGER NOT NULL DEFAULT 0",
         )
         for alter_sql in migrations:
             try:

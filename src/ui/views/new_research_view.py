@@ -70,10 +70,7 @@ def render_new_research_view(
                 options=depth_options,
                 index=default_depth_idx,
                 format_func=lambda d: cfg.get_depth_profile(d).label,
-                help=(
-                    "Steuert Recherche-Tiefe und AI-Brain Tier 1:1: "
-                    "Free (strikt $0 Free-Only) oder Paid (Dual-Slot Free+Paid Hybrid + Smart-Merge)."
-                ),
+                help="Steuert Recherche-Tiefe und AI-Brain-Tier direkt: Free oder Paid.",
             )
         with col_lang:
             selected_lang = st.selectbox(

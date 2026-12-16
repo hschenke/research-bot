@@ -154,6 +154,15 @@ _STATIC_APP_CSS = """
       border-color: rgba(128, 128, 128, 0.18) !important;
       box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   }
+
+  /* Dezente, klar von echtem Text unterscheidbare Placeholder-Schrift (Desktop & Mobile) */
+  div[data-testid="stTextInput"] input::placeholder,
+  div[data-testid="stTextArea"] textarea::placeholder {
+      color: #8b98aa !important;
+      color: color-mix(in oklab, currentColor 42%, transparent) !important;
+      opacity: 1 !important;
+      font-weight: 400 !important;
+  }
   div.stButton > button,
   div.stDownloadButton > button,
   div.stFormSubmitButton > button {
@@ -194,6 +203,11 @@ _STATIC_APP_CSS = """
       }
       .block-container h2 {
           font-size: 1.06rem !important;
+      }
+      div[data-testid="stTextInput"] input::placeholder,
+      div[data-testid="stTextArea"] textarea::placeholder {
+          color: #7c8a9e !important;
+          color: color-mix(in oklab, currentColor 49%, transparent) !important;
       }
   }
 

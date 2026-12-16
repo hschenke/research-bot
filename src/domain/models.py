@@ -117,6 +117,17 @@ class ResearchJob(BaseModel):
     progress_log: list[ProgressLogEntry] = Field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class UsageTelemetry:
+    """Akkumulierte AI-Brain Token- und Kosten-Telemetrie eines Recherche-Laufs."""
+
+    estimated_cost_usd: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    thought_tokens: int = 0
+    llm_calls: int = 0
+
+
 class ResearchReport(BaseModel):
     """Fertiggestelltes, aufbereitetes Recherche-Ergebnis zu einem Auftrag."""
 
@@ -132,4 +143,8 @@ class ResearchReport(BaseModel):
     content_markdown: str
     citations: list[SourceCitation] = Field(default_factory=list)
     duration_seconds: int = 0
+    estimated_cost_usd: float | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    thought_tokens: int = 0
     created_at: str = ""

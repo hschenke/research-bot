@@ -17,14 +17,15 @@ from src.domain.domain_config import DomainConfig
 from src.domain.enums import JobStatus, ResearchDepth
 from src.domain.models import ResearchJob, ResearchReport
 from src.notifications.email_renderer import format_duration_human
+from src.research.mode_comparator import format_cost_usd, format_token_pair
 from src.ui.table_renderer import render_markdown_with_interactive_tables
 
 _STATUS_LABELS: dict[JobStatus, str] = {
-    JobStatus.QUEUED: "Warteschlange",
-    JobStatus.RUNNING: "Aktiv",
-    JobStatus.COMPLETED: "Abgeschlossen",
-    JobStatus.FAILED: "Fehlgeschlagen",
-    JobStatus.CANCELLED: "Abgebrochen",
+    JobStatus.QUEUED: "Queued",
+    JobStatus.RUNNING: "Running",
+    JobStatus.COMPLETED: "Done",
+    JobStatus.FAILED: "Failed",
+    JobStatus.CANCELLED: "Cancelled",
 }
 
 _MODE_TITLES: dict[ResearchDepth, str] = {
@@ -39,12 +40,18 @@ def render_benchmark_header() -> None:
         '<div class="bm-header">'
         '<h1 class="bm-title">AI-Brain Modus-Vergleich</h1>'
         '<p class="bm-subtitle">'
-        "Ein Thema gleichzeitig in Free ($0) und Paid ausführen und Laufzeit, "
-        "Quellenabdeckung sowie Detailtiefe direkt vergleichen."
+        "Ein Thema parallel in Free und Paid ausführen und Laufzeit, Kosten, "
+        "Quellen sowie Detailtiefe vergleichen."
         "</p>"
         "</div>",
         unsafe_allow_html=True,
     )
+
+
+def _format_cost_cell(metrics: ModeReportMetrics) -> str:
+    if metrics.status != JobStatus.COMPLETED and metrics.estimated_cost_usd is None:
+        return "–"
+    return format_cost_usd(metrics.estimated_cost_usd, depth=metrics.depth)
 
 
 def _format_duration_cell(metrics: ModeReportMetrics) -> str:
@@ -75,11 +82,12 @@ def render_mode_overview_cards(
         job = jobs_by_depth.get(depth)
         status_label = _STATUS_LABELS.get(m.status, m.status.value)
         if m.status == JobStatus.RUNNING and job is not None:
-            status_label = f"Aktiv ({job.progress_percent} %)"
+            status_label = f"Running ({job.progress_percent} %)"
 
         word_pct = _compute_pct(m.word_count, max_words)
         src_pct = _compute_pct(m.source_count, max_sources)
         dur_text = html.escape(_format_duration_cell(m))
+        cost_text = html.escape(_format_cost_cell(m))
         mode_css = depth.value
 
         cards.append(
@@ -89,6 +97,7 @@ def render_mode_overview_cards(
             f'<span class="bm-mode-status">{html.escape(status_label)}</span>'
             f"</div>"
             f'<div class="bm-kv-row"><span class="bm-kv-label">Laufzeit</span><span class="bm-kv-val">{dur_text}</span></div>'
+            f'<div class="bm-kv-row"><span class="bm-kv-label">Kosten</span><span class="bm-kv-val">{cost_text}</span></div>'
             f'<div class="bm-kv-row"><span class="bm-kv-label">Wörter</span><span class="bm-kv-val">{m.word_count}</span></div>'
             f'<div class="bm-kv-row"><span class="bm-kv-label">Quellen / Domains</span><span class="bm-kv-val">{m.source_count} / {m.unique_domain_count}</span></div>'
             f'<div class="bm-kv-row"><span class="bm-kv-label">Harte Fakten</span><span class="bm-kv-val">{m.numeric_fact_count}</span></div>'
@@ -113,6 +122,7 @@ def render_comparison_matrix(summary: ModeComparisonSummary, cfg: DomainConfig) 
     st.markdown('<h2 class="bm-section-title">Kennzahlen im Direktvergleich</h2>', unsafe_allow_html=True)
     rows_spec: list[tuple[str, str, ResearchDepth | None]] = [
         ("Laufzeit", "duration", summary.fastest_depth),
+        ("Kosten (USD)", "cost", None),
         ("Wortanzahl", "word_count", summary.most_detailed_depth),
         ("Verifizierte Quellen", "source_count", summary.most_sources_depth),
         ("Eindeutige Domains", "unique_domain_count", None),
@@ -121,6 +131,11 @@ def render_comparison_matrix(summary: ModeComparisonSummary, cfg: DomainConfig) 
         ("Unterabschnitte", "section_count", None),
         ("Tabellen / Zeilen", "tables", None),
     ]
+    if any(
+        m.input_tokens > 0 or m.output_tokens > 0
+        for m in summary.metrics_by_depth.values()
+    ):
+        rows_spec.insert(2, ("Tokens (In / Out)", "tokens", None))
 
     body_rows: list[str] = []
     for label, field_key, best_depth in rows_spec:
@@ -129,6 +144,10 @@ def render_comparison_matrix(summary: ModeComparisonSummary, cfg: DomainConfig) 
             m = summary.metrics_by_depth[depth]
             if field_key == "duration":
                 val_text = _format_duration_cell(m)
+            elif field_key == "cost":
+                val_text = _format_cost_cell(m)
+            elif field_key == "tokens":
+                val_text = format_token_pair(m.input_tokens, m.output_tokens)
             elif field_key == "tables":
                 val_text = f"{m.table_count} ({m.table_row_count})"
             else:

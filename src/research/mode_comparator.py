@@ -116,6 +116,36 @@ def _resolve_duration_seconds(job: ResearchJob | None, report: ResearchReport | 
     return 0
 
 
+def format_cost_usd(
+    cost_usd: float | None,
+    *,
+    depth: ResearchDepth | None = None,
+) -> str:
+    """Formatiert gemessene AI-Brain-Kosten in USD präzise und ohne unnötigen Ballast."""
+    if cost_usd is None:
+        return "$0.00" if depth == ResearchDepth.FREE else "k. A."
+    if cost_usd <= 0.0:
+        return "$0.00"
+    if cost_usd < 0.0001:
+        return "<$0.0001"
+    if cost_usd < 0.10:
+        return f"${cost_usd:.4f}"
+    return f"${cost_usd:.2f}"
+
+
+def format_token_pair(input_tokens: int, output_tokens: int) -> str:
+    """Formatiert Input-/Output-Tokenzahlen kompakt für die Vergleichsmatrix."""
+    if input_tokens <= 0 and output_tokens <= 0:
+        return "k. A."
+
+    def _compact(count: int) -> str:
+        if count >= 1000:
+            return f"{count / 1000:.1f}k"
+        return str(count)
+
+    return f"{_compact(input_tokens)} / {_compact(output_tokens)}"
+
+
 def compute_mode_metrics(
     depth: ResearchDepth,
     job: ResearchJob | None,
@@ -148,6 +178,10 @@ def compute_mode_metrics(
         progress_percent=100,
         status_message=status_msg,
         duration_seconds=duration,
+        estimated_cost_usd=report.estimated_cost_usd,
+        input_tokens=report.input_tokens,
+        output_tokens=report.output_tokens,
+        thought_tokens=report.thought_tokens,
         word_count=_count_words(md),
         section_count=_count_sections(md),
         table_count=table_count,
@@ -242,9 +276,10 @@ def evaluate_benchmark_with_ai_brain(
     for depth in BENCHMARK_DEPTHS:
         m = summary.metrics_by_depth[depth]
         rep = reports_by_depth[depth]
+        cost_label = format_cost_usd(m.estimated_cost_usd, depth=depth)
         blocks.append(
             f"=== MODUS: {depth.value} ===\n"
-            f"Laufzeit: {m.duration_seconds}s | Wörter: {m.word_count} | Quellen: {m.source_count} "
+            f"Laufzeit: {m.duration_seconds}s | Kosten: {cost_label} | Wörter: {m.word_count} | Quellen: {m.source_count} "
             f"({m.unique_domain_count} Domains) | Harte Fakten: {m.numeric_fact_count} | Tabellen: {m.table_count}\n"
             f"Titel: {rep.title}\n"
             f"Kurzfazit: {rep.executive_summary}\n"

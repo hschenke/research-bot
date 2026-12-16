@@ -25,6 +25,8 @@ from src.research.mode_comparator import (
     build_comparison_summary,
     compute_mode_metrics,
     evaluate_benchmark_with_ai_brain,
+    format_cost_usd,
+    format_token_pair,
 )
 from src.storage.executor import SqliteExecutor
 from src.storage.repository import SqlResearchRepository
@@ -82,6 +84,9 @@ def _sample_report(
     duration: int,
     markdown: str,
     urls: list[str],
+    estimated_cost_usd: float | None = None,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
 ) -> ResearchReport:
     return ResearchReport(
         job_id=job_id,
@@ -94,6 +99,9 @@ def _sample_report(
         content_markdown=markdown,
         citations=[SourceCitation(url=u, title=f"Quelle {i}") for i, u in enumerate(urls, start=1)],
         duration_seconds=duration,
+        estimated_cost_usd=estimated_cost_usd,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
     )
 
 
@@ -168,6 +176,9 @@ def test_mode_comparator_computes_metrics_domains_and_winners() -> None:
             duration=12,
             markdown=free_md,
             urls=["https://www.tegernsee.de/info", "https://bayern.de/seen"],
+            estimated_cost_usd=0.0,
+            input_tokens=4200,
+            output_tokens=1100,
         ),
         ResearchDepth.PAID: _sample_report(
             jobs[ResearchDepth.PAID].id,
@@ -175,6 +186,9 @@ def test_mode_comparator_computes_metrics_domains_and_winners() -> None:
             duration=34,
             markdown=paid_md,
             urls=["https://tegernsee.de/test", "https://eibsee.de", "https://adac.de/seen"],
+            estimated_cost_usd=0.0184,
+            input_tokens=12400,
+            output_tokens=3100,
         ),
     }
     for d, rep in reports.items():
@@ -186,6 +200,18 @@ def test_mode_comparator_computes_metrics_domains_and_winners() -> None:
     assert m_paid.table_row_count == 3
     assert m_paid.numeric_fact_count >= 5
     assert m_paid.unique_domain_count == 3
+    assert m_paid.estimated_cost_usd == pytest.approx(0.0184)
+    assert m_paid.input_tokens == 12400
+    assert m_paid.output_tokens == 3100
+
+    assert format_cost_usd(None, depth=ResearchDepth.FREE) == "$0.00"
+    assert format_cost_usd(None, depth=ResearchDepth.PAID) == "k. A."
+    assert format_cost_usd(0.0) == "$0.00"
+    assert format_cost_usd(0.00005) == "<$0.0001"
+    assert format_cost_usd(0.0184) == "$0.0184"
+    assert format_cost_usd(0.256) == "$0.26"
+    assert format_token_pair(12400, 3100) == "12.4k / 3.1k"
+    assert format_token_pair(0, 0) == "k. A."
 
     summary = build_comparison_summary(refreshed_jobs, reports)
     assert summary.all_completed is True
@@ -211,6 +237,7 @@ def test_mode_comparator_computes_metrics_domains_and_winners() -> None:
     assert len(verdict.mode_evaluations) == 2
     assert "MODUS: paid" in gw.prompts[0]
     assert "MODUS: free" in gw.prompts[0]
+    assert "Kosten: $0.0184" in gw.prompts[0]
     repo.close()
 
 
@@ -311,6 +338,9 @@ def test_benchmark_ui_launch_comparison_verdict_and_xss_safety(tmp_path: Path) -
                         "| [Bonanza](https://bonanza.de) | 4,8 ★ | 4 € |\n"
                     ),
                     urls=[f"https://example-{depth.value}.de/cafe", "https://bonanza.de"],
+                    estimated_cost_usd=0.0 if depth == ResearchDepth.FREE else 0.0142,
+                    input_tokens=3200 if depth == ResearchDepth.FREE else 14800,
+                    output_tokens=900 if depth == ResearchDepth.FREE else 3400,
                 ),
             )
 
@@ -326,7 +356,11 @@ def test_benchmark_ui_launch_comparison_verdict_and_xss_safety(tmp_path: Path) -
         rendered_html = " ".join(m.value for m in at.main.markdown)
         assert "<script>alert(1)</script>" not in rendered_html
         assert "AI-Brain Modus-Vergleich" in rendered_html
+        assert "($0)" not in rendered_html
+        assert "Warteschlange" not in rendered_html
         assert "Kennzahlen im Direktvergleich" in rendered_html
+        assert "$0.0142" in rendered_html
+        assert "14.8k / 3.4k" in rendered_html
 
         judge_btn = at.button(key=f"bm_judge_{run.id}")
         judge_btn.click().run()

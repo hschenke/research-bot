@@ -13,6 +13,7 @@ from ai_brain import (
     BrainFetchedPage,
     BrainGenerationResult,
     BrainSearchResult,
+    BrainStructuredResult,
     BrainTier,
 )
 from ai_brain.exceptions import BrainProviderError
@@ -390,6 +391,87 @@ class TestBrainGatewayAndFactory:
             pytest.raises(LLMProviderError, match="AI_BRAIN_KEY"),
         ):
             create_research_gateway()
+
+    def test_gateway_tracks_and_isolates_paid_cost_and_token_telemetry(self) -> None:
+        class _TelemetryBrain(_FakeBrain):
+            def generate_structured_with_details(
+                self,
+                prompt: str,
+                schema_cls: type[BaseModel],
+                *,
+                tier: BrainTier | str = BrainTier.FREE,
+                system_instruction: str = "",
+            ) -> BrainStructuredResult[Any]:
+                parsed, model_used = super().generate_structured(
+                    prompt,
+                    schema_cls,
+                    tier=tier,
+                    system_instruction=system_instruction,
+                )
+                is_paid = str(tier) == "paid"
+                return BrainStructuredResult(
+                    parsed=parsed,
+                    model_used=model_used,
+                    tier=BrainTier(str(tier)),
+                    budget_mode="paid" if is_paid else "free",
+                    input_tokens=1500,
+                    output_tokens=400,
+                    thought_tokens=200,
+                    estimated_cost_usd=0.0045 if is_paid else 0.0,
+                )
+
+            def ask(
+                self,
+                query: str,
+                *,
+                tier: BrainTier | str = BrainTier.PAID,
+                language: str = "de",
+                system_instruction: str = "",
+                use_maps: bool | None = None,
+                on_action: Any = None,
+            ) -> BrainGenerationResult:
+                base = super().ask(
+                    query,
+                    tier=tier,
+                    language=language,
+                    system_instruction=system_instruction,
+                    use_maps=use_maps,
+                    on_action=on_action,
+                )
+                is_paid = str(tier) == "paid"
+                return base.model_copy(
+                    update={
+                        "input_tokens": 2000,
+                        "output_tokens": 600,
+                        "thought_tokens": 100,
+                        "estimated_cost_usd": 0.006 if is_paid else 0.0,
+                    }
+                )
+
+        repo = SqlResearchRepository(SqliteExecutor(":memory:"))
+        repo.initialize_schema()
+        free_job = repo.create_job(ResearchRequest(topic="Telemetrie Free Test", depth=ResearchDepth.FREE))
+        paid_job = repo.create_job(ResearchRequest(topic="Telemetrie Paid Test", depth=ResearchDepth.PAID))
+
+        shared_gw = BrainResearchGateway(brain=_TelemetryBrain(subtopic_count=2))
+        orchestrator = ResearchOrchestrator(AppSettings(), repo, shared_gw)
+
+        free_rep = orchestrator.execute_job(free_job.id, worker_id="cost-worker")
+        paid_rep = orchestrator.execute_job(paid_job.id, worker_id="cost-worker")
+        assert free_rep is not None and paid_rep is not None
+
+        reloaded_free = repo.get_report(free_job.id)
+        reloaded_paid = repo.get_report(paid_job.id)
+        assert reloaded_free is not None and reloaded_paid is not None
+
+        assert reloaded_free.estimated_cost_usd == pytest.approx(0.0)
+        assert reloaded_free.input_tokens > 0
+        # Paid: 3 structured calls (3 * 0.0045 = 0.0135) + 2 subtopic asks (2 * 0.006 = 0.012) = 0.0255
+        assert reloaded_paid.estimated_cost_usd == pytest.approx(0.0255)
+        assert reloaded_paid.input_tokens == 3 * 1500 + 2 * 2000
+        assert reloaded_paid.output_tokens == 3 * 400 + 2 * 600
+        assert reloaded_paid.thought_tokens == 3 * 200 + 2 * 100
+        repo.close()
 
 
 class TestSinglePassAndEnrichmentPipeline:

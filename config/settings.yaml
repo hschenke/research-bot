@@ -117,6 +117,7 @@ prompts:
     - Formuliere pro Teilthema eine konkrete Leitfrage (inkl. vom Nutzer verlangter Detaildaten wie Bewertungen, Preise, Adressen, Kennzahlen).
     - Erstelle pro Teilthema 1 bis {max_search_queries} KURZE, natürliche Suchanfragen (jeweils nur 4–8 Wörter, wie man sie bei Google/Maps eingibt – KEINE langen Sätze!).
     - Bei Orts-, Restaurant-, Hotel-, Shop- oder Produkt-Recherchen: Stelle sicher, dass Teilthemen direkt nach konkreten Kandidaten, Bewertungen, Durchschnittspreisen und Adressen/Standorten suchen.
+    - Wähle pro Teilthema den passenden `source_scope`: `local` (Orte/Restaurants/Hotels/Adressen), `news` (aktuelle Ereignisse/Meldungen), `tech` (Software/IT/Entwicklung), `academic` (Studien/Wissenschaft) oder sonst `general`.
   deep_baseline_system_prompt: |-
     Du bist ein erfahrener Deep-Research-Analyst. Antworte auf {language}, extrem faktenreich, strukturiert und ohne Fülltext.
     Extrahiere konkrete Namen, Zahlen, Bewertungen, Preise, Adressen/Orte und direkt verlinkte Primärquellen `[Quellentitel](URL)`.

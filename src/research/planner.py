@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import logging
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.config.domain_loader import load_default_domain_config, render_prompt_template
 from src.domain.domain_config import DomainConfig
 from src.domain.exceptions import JobCancelledError, ResearchBotError
-from src.domain.models import DepthProfile, ResearchJob, ResearchPlan, SubTopicPlan
-from src.research.brain_gateway import ResearchLLMGateway
+from src.domain.models import (
+    VALID_SOURCE_SCOPES,
+    DepthProfile,
+    ResearchJob,
+    ResearchPlan,
+    SourceScopeLiteral,
+    SubTopicPlan,
+)
+from src.research.brain_gateway import ResearchLLMGateway, filter_supported_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +28,22 @@ class _DraftSubTopic(BaseModel):
     search_queries: list[str] = Field(
         description="Präzise Web-Suchanfragen zur Beantwortung der Leitfrage."
     )
+    source_scope: SourceScopeLiteral = Field(
+        default="general",
+        description=(
+            "Passender Suchbereich für dieses Teilgebiet: "
+            "`local` (Orte, Restaurants, Hotels, Adressen), "
+            "`news` (aktuelle Meldungen/Ereignisse), "
+            "`tech` (Software, IT, Entwickler), "
+            "`academic` (Studien, Wissenschaft) oder `general` (allgemeine Websuche)."
+        ),
+    )
+
+    @field_validator("source_scope", mode="before")
+    @classmethod
+    def _normalize_source_scope(cls, value: object) -> str:
+        cleaned = str(value or "").strip().lower()
+        return cleaned if cleaned in VALID_SOURCE_SCOPES else "general"
 
 
 class _DraftResearchPlan(BaseModel):
@@ -151,6 +174,7 @@ def create_research_plan(
             prompt=prompt,
             system_instruction=system_instruction,
             schema_cls=_DraftResearchPlan,
+            **filter_supported_kwargs(gateway.generate_structured, {"task": "plan"}),
         )
     except JobCancelledError:
         raise
@@ -165,6 +189,7 @@ def create_research_plan(
             title=item.title.strip(),
             guiding_question=item.guiding_question.strip(),
             search_queries=[q.strip() for q in item.search_queries[:max_queries] if q.strip()],
+            source_scope=item.source_scope,
         )
         for idx, item in enumerate(limited_drafts, start=1)
     ]

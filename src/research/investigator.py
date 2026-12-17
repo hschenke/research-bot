@@ -8,7 +8,7 @@ from collections.abc import Callable
 from src.config.domain_loader import load_default_domain_config, render_prompt_template
 from src.domain.domain_config import DomainConfig
 from src.domain.models import DepthProfile, ResearchJob, SubTopicFinding, SubTopicPlan
-from src.research.brain_gateway import ResearchLLMGateway
+from src.research.brain_gateway import ResearchLLMGateway, filter_supported_kwargs
 from src.research.evidence_parser import extract_bullet_facts, extract_inline_citations
 
 _MAX_SEARCH_QUERY_CHARS: int = 135
@@ -126,18 +126,20 @@ def investigate_subtopic(
     )
     search_query = build_clean_search_query(job.topic, subtopic, job.focus_instructions)
     prefer_maps = has_local_place_intent(job.topic, job.focus_instructions)
+    source_scope = "local" if prefer_maps else subtopic.source_scope
 
-    try:
-        grounded = gateway.generate_grounded(
-            prompt=search_query,
-            system_instruction=f"{sys_base}\n\n{task_brief}",
-            prefer_maps=prefer_maps,
-        )
-    except TypeError:
-        grounded = gateway.generate_grounded(
-            prompt=search_query,
-            system_instruction=f"{sys_base}\n\n{task_brief}",
-        )
+    grounded = gateway.generate_grounded(
+        prompt=search_query,
+        system_instruction=f"{sys_base}\n\n{task_brief}",
+        **filter_supported_kwargs(
+            gateway.generate_grounded,
+            {
+                "prefer_maps": prefer_maps,
+                "task": "investigate",
+                "source_scope": source_scope,
+            },
+        ),
+    )
 
     if on_heartbeat:
         on_heartbeat()

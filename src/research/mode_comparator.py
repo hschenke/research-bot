@@ -17,7 +17,11 @@ from src.domain.benchmark_models import (
 )
 from src.domain.enums import JobStatus, ResearchDepth
 from src.domain.models import ResearchJob, ResearchReport, SourceCitation
-from src.research.brain_gateway import ResearchLLMGateway, create_research_gateway
+from src.research.brain_gateway import (
+    ResearchLLMGateway,
+    create_research_gateway,
+    filter_supported_kwargs,
+)
 
 _LINK_RE = re.compile(r"\[([^\]]{1,500})\]\(([^)\s]{1,2048})\)")
 _WORD_RE = re.compile(r"\b[0-9A-Za-zÄÖÜäöüß]+\b")
@@ -306,6 +310,7 @@ def evaluate_benchmark_with_ai_brain(
             prompt=prompt,
             system_instruction=sys_instruction,
             schema_cls=BenchmarkVerdict,
+            **filter_supported_kwargs(active_gw.generate_structured, {"task": "plan"}),
         )
     finally:
         if owns_gateway and hasattr(active_gw, "close"):

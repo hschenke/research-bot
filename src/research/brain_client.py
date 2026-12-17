@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, MutableMapping, Sequence
+from dataclasses import dataclass
 from importlib import metadata as importlib_metadata
 from typing import Any
 
+from src.__version__ import __version__
 from src.config.constants import CANCEL_POLL_SLICE_SECONDS
 from src.domain.models import SourceCitation
 from src.security.sanitization import sanitize_display_url
@@ -15,6 +18,10 @@ from src.security.sanitization import sanitize_display_url
 logger = logging.getLogger(__name__)
 
 BRAIN_CALLER_NAME: str = "Research-Bot"
+VERSION_STATUS_CACHE_TTL_SECONDS: float = 300.0
+AI_BRAIN_VERSION_CACHE_KEY: str = "_cached_ai_brain_version_display"
+AI_BRAIN_VERSION_CACHE_TS_KEY: str = "_cached_ai_brain_version_checked_at"
+AI_BRAIN_VERSION_CACHE_APP_VER_KEY: str = "_cached_ai_brain_version_app_ver"
 VALID_BRAIN_TIERS: tuple[str, ...] = ("free", "paid")
 _LEGACY_TIER_MAP: dict[str, str] = {
     "free": "free",
@@ -32,6 +39,113 @@ _QUOTA_KEYWORDS: tuple[str, ...] = (
     "resource_exhausted",
     "ratelimit",
 )
+_PROFILE_REGISTER_LOCK = threading.Lock()
+_PROFILE_REGISTERED: bool = False
+
+
+@dataclass(frozen=True)
+class AiBrainVersionDisplay:
+    """Normalized live AI-Brain version status for sidebar display."""
+
+    caption: str = ""
+    warning: str | None = None
+    installed_version: str = ""
+    latest_version: str = ""
+    status: str = "Unknown"
+
+
+def build_research_bot_profile() -> Any | None:
+    """Builds the declarative Research-Bot app profile if `ai_brain >= 0.45.0` is installed."""
+    try:
+        from ai_brain import (
+            AppProfileSpec,
+            ExecutionMode,
+            PaidSearchMode,
+            ScrapeMode,
+            build_task_preset,
+        )
+    except ImportError:
+        return None
+
+    return AppProfileSpec(
+        app_id="research-bot",
+        display_name="Research-Bot",
+        icon="🔬",
+        description=(
+            "Autonomous web research bot with planning, grounded investigation, "
+            "fact enrichment, and report synthesis."
+        ),
+        app_version=__version__,
+        tasks=[
+            build_task_preset(
+                "structured_fast",
+                task_id="plan",
+                label="Plan & Audit",
+                description="Topic decomposition, gap audit, and benchmark evaluation.",
+                paid_execution_mode=ExecutionMode.SINGLE,
+            ),
+            build_task_preset(
+                "web_search",
+                task_id="search",
+                label="Web Search",
+                description="Fast entity web search without LLM calls during fact enrichment.",
+                search={
+                    "max_search_tools": 3,
+                    "early_stop_min_hits": 4,
+                    "allow_trailing_tools": False,
+                    "paid_search": PaidSearchMode.FREE_FIRST,
+                },
+            ),
+            build_task_preset(
+                "grounded_ask",
+                task_id="investigate",
+                label="Investigate",
+                description="Web-grounded subtopic investigation and baseline analysis.",
+                paid_execution_mode=ExecutionMode.SINGLE,
+                search={
+                    "max_search_tools": 3,
+                    "early_stop_min_hits": 4,
+                    "scrape_mode": ScrapeMode.ON_DEMAND,
+                    "max_pages_to_scrape": 2,
+                    "paid_search": PaidSearchMode.FREE_FIRST,
+                },
+            ),
+            build_task_preset(
+                "structured_quality",
+                task_id="synthesize",
+                label="Synthesize",
+                description="Final structured report synthesis with dual-merge quality in Paid mode.",
+                paid_execution_mode=ExecutionMode.DUAL_MERGE,
+            ),
+        ],
+    )
+
+
+RESEARCH_BOT_PROFILE: Any | None = build_research_bot_profile()
+
+
+def reset_profile_registration_cache() -> None:
+    """Resets the process-wide profile registration flag (intended for unit tests)."""
+    global _PROFILE_REGISTERED
+    with _PROFILE_REGISTER_LOCK:
+        _PROFILE_REGISTERED = False
+
+
+def register_research_bot_profile(brain: Any, *, force: bool = False) -> bool:
+    """Registers `RESEARCH_BOT_PROFILE` once per process on compatible `ai_brain` instances."""
+    global _PROFILE_REGISTERED
+    if brain is None or not hasattr(brain, "register_app_profile") or RESEARCH_BOT_PROFILE is None:
+        return False
+    with _PROFILE_REGISTER_LOCK:
+        if _PROFILE_REGISTERED and not force:
+            return False
+        try:
+            brain.register_app_profile(RESEARCH_BOT_PROFILE)
+        except Exception as exc:
+            logger.warning("AI-Brain app profile registration skipped: %s", exc)
+            return False
+        _PROFILE_REGISTERED = True
+        return True
 
 
 def normalize_brain_tier(raw_tier: str | None) -> str:
@@ -134,11 +248,85 @@ def is_ai_brain_configured() -> bool:
         return False
 
 
-def connect_ai_brain(caller: str = BRAIN_CALLER_NAME) -> Any:
+def connect_ai_brain(caller: str = BRAIN_CALLER_NAME, *, register_profile: bool = True) -> Any:
     """Stellt eine 1-Secret Plug-&-Play-Verbindung zum zentralen AI-Brain her."""
     import ai_brain
 
-    return ai_brain.connect(caller=caller)
+    brain = ai_brain.connect(caller=caller)
+    if register_profile:
+        register_research_bot_profile(brain)
+    return brain
+
+
+def _build_fallback_version_display(installed_version: str) -> AiBrainVersionDisplay:
+    """Builds a minimal version display when live check or `ai_brain >= 0.45.0` is unavailable."""
+    if not installed_version:
+        return AiBrainVersionDisplay()
+    return AiBrainVersionDisplay(
+        caption=f"AI-Brain `v{installed_version}`",
+        installed_version=installed_version,
+    )
+
+
+def fetch_ai_brain_version_display() -> AiBrainVersionDisplay:
+    """Fetches live AI-Brain version status with graceful fallback for offline/legacy environments."""
+    installed = get_installed_ai_brain_version()
+    if not is_ai_brain_configured():
+        return _build_fallback_version_display(installed)
+    try:
+        from ai_brain import build_stale_version_warning, format_version_caption
+    except ImportError:
+        return _build_fallback_version_display(installed)
+
+    brain: Any | None = None
+    try:
+        brain = connect_ai_brain(caller=BRAIN_CALLER_NAME)
+        if not hasattr(brain, "get_version_status"):
+            return _build_fallback_version_display(installed)
+        status = brain.get_version_status()
+        return AiBrainVersionDisplay(
+            caption=format_version_caption(status),
+            warning=build_stale_version_warning(status),
+            installed_version=str(getattr(status, "installed_version", "") or installed),
+            latest_version=str(getattr(status, "latest_version", "") or ""),
+            status=str(getattr(status, "status", "Unknown") or "Unknown"),
+        )
+    except Exception as exc:
+        logger.debug("AI-Brain live version check skipped: %s", exc)
+        return _build_fallback_version_display(installed)
+    finally:
+        close_fn = getattr(brain, "close", None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception as exc:
+                logger.debug("AI-Brain connection close failed after version check: %s", exc)
+
+
+def get_cached_ai_brain_version_display(
+    session_state: MutableMapping[str, Any],
+    *,
+    ttl_seconds: float = VERSION_STATUS_CACHE_TTL_SECONDS,
+    now_monotonic: float | None = None,
+) -> AiBrainVersionDisplay:
+    """Caches `AiBrainVersionDisplay` in `session_state` for `ttl_seconds` (~300s)."""
+    now = time.monotonic() if now_monotonic is None else float(now_monotonic)
+    cached = session_state.get(AI_BRAIN_VERSION_CACHE_KEY)
+    checked_at = session_state.get(AI_BRAIN_VERSION_CACHE_TS_KEY)
+    cached_ver = session_state.get(AI_BRAIN_VERSION_CACHE_APP_VER_KEY)
+    if (
+        isinstance(cached, AiBrainVersionDisplay)
+        and isinstance(checked_at, (int, float))
+        and cached_ver == __version__
+        and (now - float(checked_at)) < ttl_seconds
+    ):
+        return cached
+
+    fresh = fetch_ai_brain_version_display()
+    session_state[AI_BRAIN_VERSION_CACHE_KEY] = fresh
+    session_state[AI_BRAIN_VERSION_CACHE_TS_KEY] = now
+    session_state[AI_BRAIN_VERSION_CACHE_APP_VER_KEY] = __version__
+    return fresh
 
 
 def convert_brain_citations(raw_citations: Sequence[Any]) -> list[SourceCitation]:

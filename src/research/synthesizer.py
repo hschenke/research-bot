@@ -19,7 +19,7 @@ from src.domain.models import (
     SourceCitation,
     SubTopicFinding,
 )
-from src.research.brain_gateway import ResearchLLMGateway
+from src.research.brain_gateway import ResearchLLMGateway, filter_supported_kwargs
 from src.research.evidence_parser import merge_citations
 from src.research.report_formatter import (
     assemble_report_markdown,
@@ -203,6 +203,7 @@ def synthesize_final_report(
             prompt=user_prompt,
             system_instruction=sys_prompt,
             schema_cls=_SynthesizedReportSchema,
+            **filter_supported_kwargs(gateway.generate_structured, {"task": "synthesize"}),
         )
     except JobCancelledError:
         raise

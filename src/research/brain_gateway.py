@@ -19,6 +19,7 @@ from src.research.brain_client import (
     convert_brain_citations,
     is_ai_brain_configured,
     normalize_brain_tier,
+    register_research_bot_profile,
     resolve_runtime_brain_tier,
 )
 
@@ -41,6 +42,15 @@ def _supports_kwarg(fn: Any, kwarg_name: str) -> bool:
         ):
             return True
     return False
+
+
+def filter_supported_kwargs(fn: Any, optional_kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Filters optional keyword args to those accepted by `fn` for legacy/test-double compatibility."""
+    return {
+        key: value
+        for key, value in optional_kwargs.items()
+        if value is not None and _supports_kwarg(fn, key)
+    }
 
 
 @dataclass
@@ -97,6 +107,9 @@ class ResearchLLMGateway(Protocol):
         prompt: str,
         system_instruction: str,
         schema_cls: type[ModelT],
+        *,
+        task: str | None = None,
+        source_scope: str | None = None,
     ) -> ModelT: ...
 
     def generate_grounded(
@@ -105,6 +118,8 @@ class ResearchLLMGateway(Protocol):
         system_instruction: str,
         *,
         prefer_maps: bool = False,
+        task: str | None = None,
+        source_scope: str | None = None,
     ) -> GroundedGeneration: ...
 
 
@@ -152,6 +167,7 @@ class BrainResearchGateway:
         shared_lock: threading.Lock | None = None,
     ) -> None:
         self._brain = brain if brain is not None else connect_ai_brain(caller=BRAIN_CALLER_NAME)
+        register_research_bot_profile(self._brain)
         self._owns_brain = (brain is None) if owns_brain is None else owns_brain
         self._tier = normalize_brain_tier(tier)
         self._runtime_tier, tier_compat_warning = resolve_runtime_brain_tier(self._tier)
@@ -170,6 +186,20 @@ class BrainResearchGateway:
         kwargs["tier"] = self._runtime_tier
         if self._tier == "free" and self._runtime_tier != "free" and _supports_kwarg(fn, "free_only"):
             kwargs["free_only"] = True
+
+    @staticmethod
+    def _apply_profile_kwargs(
+        fn: Any,
+        kwargs: dict[str, Any],
+        *,
+        task: str | None = None,
+        source_scope: str | None = None,
+    ) -> None:
+        """Passes optional `task` and `source_scope` only when supported by the target `ai_brain` method."""
+        if task is not None and _supports_kwarg(fn, "task"):
+            kwargs["task"] = task
+        if source_scope is not None and _supports_kwarg(fn, "source_scope"):
+            kwargs["source_scope"] = source_scope
 
     @property
     def brain(self) -> Any:
@@ -246,6 +276,9 @@ class BrainResearchGateway:
         self,
         prompt: str,
         system_instruction: str = "",
+        *,
+        task: str | None = None,
+        source_scope: str | None = None,
     ) -> GroundedGeneration:
         """Führt eine reine Textgenerierung über `brain.generate_text(...)` aus."""
         self._check_cancelled()
@@ -255,6 +288,12 @@ class BrainResearchGateway:
             "on_action": self._guarded_on_action,
         }
         self._apply_tier_kwargs(self._brain.generate_text, kwargs)
+        self._apply_profile_kwargs(
+            self._brain.generate_text,
+            kwargs,
+            task=task,
+            source_scope=source_scope,
+        )
         if _supports_kwarg(self._brain.generate_text, "cancel_check"):
             kwargs["cancel_check"] = self._check_cancelled
         try:
@@ -278,6 +317,9 @@ class BrainResearchGateway:
         prompt: str,
         system_instruction: str,
         schema_cls: type[ModelT],
+        *,
+        task: str | None = None,
+        source_scope: str | None = None,
     ) -> ModelT:
         """Führt eine strukturierte Schema-Abfrage aus und erfasst Token- & Kosten-Telemetrie."""
         self._check_cancelled()
@@ -288,6 +330,7 @@ class BrainResearchGateway:
             "system_instruction": system_instruction,
         }
         self._apply_tier_kwargs(target_fn, kwargs)
+        self._apply_profile_kwargs(target_fn, kwargs, task=task, source_scope=source_scope)
         if _supports_kwarg(target_fn, "cancel_check"):
             kwargs["cancel_check"] = self._check_cancelled
         try:
@@ -317,6 +360,8 @@ class BrainResearchGateway:
         system_instruction: str,
         *,
         prefer_maps: bool = False,
+        task: str | None = None,
+        source_scope: str | None = None,
     ) -> GroundedGeneration:
         """Führt eine web-gestützte Anfrage via `brain.ask(...)` mit permanentem Auto-Maps-Grounding aus."""
         self._check_cancelled()
@@ -327,6 +372,12 @@ class BrainResearchGateway:
             "on_action": self._guarded_on_action,
         }
         self._apply_tier_kwargs(self._brain.ask, ask_kwargs)
+        self._apply_profile_kwargs(
+            self._brain.ask,
+            ask_kwargs,
+            task=task,
+            source_scope=source_scope,
+        )
         if _supports_kwarg(self._brain.ask, "cancel_check"):
             ask_kwargs["cancel_check"] = self._check_cancelled
         # Maps Grounding läuft immer im Auto-Modus (Geo-Smart):
@@ -352,7 +403,12 @@ class BrainResearchGateway:
             logger.warning("AI-Brain ask() fehlgeschlagen (%s) – nutze generate_text() Fallback.", exc)
 
         self._check_cancelled()
-        return self.generate_text(prompt, system_instruction=system_instruction)
+        return self.generate_text(
+            prompt,
+            system_instruction=system_instruction,
+            task=task,
+            source_scope=source_scope,
+        )
 
     def search_web(
         self,
@@ -360,6 +416,8 @@ class BrainResearchGateway:
         *,
         max_results: int = 6,
         prefer_maps: bool = False,
+        task: str | None = None,
+        source_scope: str | None = None,
     ) -> list[SourceCitation]:
         """Führt eine schnelle, reine Websuche (0 LLM-Calls) über `brain.search(...)` im Auto-Maps-Modus aus."""
         self._check_cancelled()
@@ -369,6 +427,12 @@ class BrainResearchGateway:
             "on_action": self._guarded_on_action,
         }
         self._apply_tier_kwargs(self._brain.search, search_kwargs)
+        self._apply_profile_kwargs(
+            self._brain.search,
+            search_kwargs,
+            task=task,
+            source_scope=source_scope,
+        )
         if _supports_kwarg(self._brain.search, "cancel_check"):
             search_kwargs["cancel_check"] = self._check_cancelled
         if prefer_maps:

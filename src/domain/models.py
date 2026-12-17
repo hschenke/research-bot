@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.domain.enums import JobPhase, JobStatus, ResearchDepth
 
@@ -47,6 +48,10 @@ class SourceCitation(BaseModel):
     snippet: str = ""
 
 
+VALID_SOURCE_SCOPES: tuple[str, ...] = ("general", "local", "news", "tech", "academic")
+SourceScopeLiteral = Literal["general", "local", "news", "tech", "academic"]
+
+
 class SubTopicPlan(BaseModel):
     """Einzelnes Teilthema innerhalb des generierten Recherche-Plans."""
 
@@ -56,6 +61,13 @@ class SubTopicPlan(BaseModel):
     title: str
     guiding_question: str
     search_queries: list[str] = Field(default_factory=list)
+    source_scope: SourceScopeLiteral = "general"
+
+    @field_validator("source_scope", mode="before")
+    @classmethod
+    def _normalize_source_scope(cls, value: object) -> str:
+        cleaned = str(value or "").strip().lower()
+        return cleaned if cleaned in VALID_SOURCE_SCOPES else "general"
 
 
 class ResearchPlan(BaseModel):

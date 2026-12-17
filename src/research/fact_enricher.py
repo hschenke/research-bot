@@ -13,7 +13,7 @@ from src.config.domain_loader import render_prompt_template
 from src.domain.domain_config import DomainConfig
 from src.domain.exceptions import JobCancelledError, ResearchBotError
 from src.domain.models import DepthProfile, ResearchJob, SourceCitation, SubTopicFinding
-from src.research.brain_gateway import ResearchLLMGateway
+from src.research.brain_gateway import ResearchLLMGateway, filter_supported_kwargs
 from src.research.evidence_parser import extract_inline_citations, merge_citations
 from src.research.investigator import build_focus_context, has_local_place_intent
 
@@ -136,6 +136,7 @@ def _run_gap_audit(
             prompt=user_prompt,
             system_instruction=sys_prompt,
             schema_cls=_GapAuditPlan,
+            **filter_supported_kwargs(gateway.generate_structured, {"task": "plan"}),
         )
     except JobCancelledError:
         raise
@@ -169,15 +170,15 @@ def _run_search_and_batch_extract(
     search_pool = ThreadPoolExecutor(max_workers=min(5, len(queries)), thread_name_prefix="enrich-s")
     search_cancelled = False
     try:
-        futs = {
-            search_pool.submit(
+        futs = {}
+        for idx, q in enumerate(queries):
+            q_prefer_maps = topic_is_local or has_local_place_intent(q)
+            q_scope = "local" if q_prefer_maps else "general"
+            search_kwargs = filter_supported_kwargs(
                 search_fn,
-                q,
-                max_results=6,
-                prefer_maps=topic_is_local or has_local_place_intent(q),
-            ): (idx, q)
-            for idx, q in enumerate(queries)
-        }
+                {"prefer_maps": q_prefer_maps, "task": "search", "source_scope": q_scope},
+            )
+            futs[search_pool.submit(search_fn, q, max_results=6, **search_kwargs)] = (idx, q)
         ordered_hits: list[tuple[int, str, list[SourceCitation]]] = []
         for fut in as_completed(futs):
             idx, q = futs[fut]
@@ -268,7 +269,11 @@ def _run_search_and_batch_extract(
     )
     full_prompt = f"{user_brief}\n\n## Abgerufene Such-Snippets & Detailseiten\n\n" + "\n\n".join(evidence_blocks)[:14000]
     try:
-        extracted = text_fn(full_prompt, system_instruction=sys_prompt)
+        extracted = text_fn(
+            full_prompt,
+            system_instruction=sys_prompt,
+            **filter_supported_kwargs(text_fn, {"task": "investigate"}),
+        )
     except JobCancelledError:
         raise
     except ResearchBotError as exc:
@@ -311,14 +316,16 @@ def _run_grounded_fallback(
                 "enrichment_query": q,
             },
         )
-        try:
-            grounded = gateway.generate_grounded(
-                prompt=q,
-                system_instruction=f"{sys_base}\n\n{task_brief}",
-                prefer_maps=prefer_maps or has_local_place_intent(q),
-            )
-        except TypeError:
-            grounded = gateway.generate_grounded(prompt=q, system_instruction=f"{sys_base}\n\n{task_brief}")
+        q_prefer_maps = prefer_maps or has_local_place_intent(q)
+        q_scope = "local" if q_prefer_maps else "general"
+        grounded = gateway.generate_grounded(
+            prompt=q,
+            system_instruction=f"{sys_base}\n\n{task_brief}",
+            **filter_supported_kwargs(
+                gateway.generate_grounded,
+                {"prefer_maps": q_prefer_maps, "task": "investigate", "source_scope": q_scope},
+            ),
+        )
         if on_heartbeat:
             on_heartbeat()
         return grounded.text.strip(), extract_inline_citations(grounded)

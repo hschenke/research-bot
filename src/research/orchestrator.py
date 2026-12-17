@@ -30,7 +30,7 @@ from src.domain.models import (
     SubTopicFinding,
 )
 from src.research.brain_client import is_quota_error, sleep_with_cancel_check
-from src.research.brain_gateway import ResearchLLMGateway
+from src.research.brain_gateway import ResearchLLMGateway, filter_supported_kwargs
 from src.research.evidence_parser import extract_inline_citations
 from src.research.fact_enricher import run_global_fact_enrichment
 from src.research.investigator import build_focus_context, has_local_place_intent
@@ -369,18 +369,20 @@ class ResearchOrchestrator:
         )
         clean_query = " ".join(job.topic.split())[:135]
         prefer_maps = has_local_place_intent(job.topic, job.focus_instructions)
+        source_scope = "local" if prefer_maps else "general"
         try:
-            try:
-                baseline = gateway.generate_grounded(
-                    prompt=clean_query,
-                    system_instruction=f"{sys_base}\n\n{task_brief}",
-                    prefer_maps=prefer_maps,
-                )
-            except TypeError:
-                baseline = gateway.generate_grounded(
-                    prompt=clean_query,
-                    system_instruction=f"{sys_base}\n\n{task_brief}",
-                )
+            baseline = gateway.generate_grounded(
+                prompt=clean_query,
+                system_instruction=f"{sys_base}\n\n{task_brief}",
+                **filter_supported_kwargs(
+                    gateway.generate_grounded,
+                    {
+                        "prefer_maps": prefer_maps,
+                        "task": "investigate",
+                        "source_scope": source_scope,
+                    },
+                ),
+            )
         except JobCancelledError:
             raise
         except ResearchBotError as exc:

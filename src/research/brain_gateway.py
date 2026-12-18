@@ -331,6 +331,8 @@ class BrainResearchGateway:
         }
         self._apply_tier_kwargs(target_fn, kwargs)
         self._apply_profile_kwargs(target_fn, kwargs, task=task, source_scope=source_scope)
+        if _supports_kwarg(target_fn, "on_action"):
+            kwargs["on_action"] = self._guarded_on_action
         if _supports_kwarg(target_fn, "cancel_check"):
             kwargs["cancel_check"] = self._check_cancelled
         try:

@@ -450,3 +450,30 @@ def test_page_lock_releases_overlay_even_on_exception() -> None:
     assert not at.exception
     assert any("Abgefangen: boom" in err.value for err in at.error)
     assert not any("rb-lock-backdrop" in m.value for m in at.markdown)
+
+
+def test_resolve_duration_seconds_prefers_larger_wall_clock_duration() -> None:
+    from src.domain.enums import JobStatus
+    from src.domain.models import ResearchJob
+    from src.research.mode_comparator import _resolve_duration_seconds
+
+    job = ResearchJob(
+        id="j_paid_slow",
+        topic="Test",
+        depth=ResearchDepth.PAID,
+        status=JobStatus.COMPLETED,
+        started_at="2026-12-17T17:17:14+00:00",
+        completed_at="2026-12-17T17:39:56+00:00",
+    )
+    stale_report = _sample_report(
+        "j_paid_slow",
+        ResearchDepth.PAID,
+        duration=143,
+        markdown="## Inhalt\nText",
+        urls=["https://example.org/1"],
+    )
+    assert _resolve_duration_seconds(job, stale_report) == 1362
+
+    equal_ts_job = job.model_copy(update={"completed_at": job.started_at})
+    assert _resolve_duration_seconds(equal_ts_job, stale_report) == 143
+    assert _resolve_duration_seconds(None, stale_report) == 143

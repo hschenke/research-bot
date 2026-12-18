@@ -219,6 +219,9 @@ def synthesize_final_report(
             omit_wrapper_sections=omit_wrapper,
         )
 
+    post_warnings = getattr(gateway, "get_warnings", lambda: [])()
+    merged_warnings: list[str] = list(dict.fromkeys([*(warnings or []), *post_warnings]))
+
     full_markdown = assemble_report_markdown(
         report_title=synthesized.report_title.strip() or plan.normalized_title,
         body_markdown=synthesized.body_markdown,
@@ -229,7 +232,7 @@ def synthesize_final_report(
         language=job.language,
         cfg=cfg,
         omit_wrapper_sections=omit_wrapper,
-        warnings=warnings,
+        warnings=merged_warnings,
         job=job,
     )
     max_tk = cfg.limits.max_takeaways_count

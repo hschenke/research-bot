@@ -106,18 +106,20 @@ def _count_numeric_facts(markdown_text: str) -> int:
 
 
 def _resolve_duration_seconds(job: ResearchJob | None, report: ResearchReport | None) -> int:
-    if report is not None and report.duration_seconds > 0:
-        return report.duration_seconds
+    report_dur = report.duration_seconds if (report is not None and report.duration_seconds > 0) else 0
+    wall_dur = 0
     if job is not None and job.started_at and job.completed_at:
         try:
             start_dt = datetime.fromisoformat(job.started_at.replace("Z", "+00:00"))
             end_dt = datetime.fromisoformat(job.completed_at.replace("Z", "+00:00"))
             diff = int((end_dt - start_dt).total_seconds())
-            if diff >= 0:
-                return diff
+            if diff > 0:
+                wall_dur = diff
         except (ValueError, TypeError):
             pass
-    return 0
+    if report_dur > 0 and wall_dur > 0:
+        return max(report_dur, wall_dur)
+    return report_dur or wall_dur
 
 
 def format_cost_usd(

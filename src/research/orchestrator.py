@@ -7,7 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from src.config.constants import (
     AUTO_RESUME_COOLDOWN_SECONDS,
@@ -305,17 +305,20 @@ class ResearchOrchestrator:
             domain_config=domain_config,
             warnings=warnings,
         )
+        total_duration_seconds = _calculate_elapsed_seconds(refreshed_job.started_at)
+        report_updates: dict[str, Any] = {"duration_seconds": total_duration_seconds}
         usage_fn = getattr(llm, "get_usage_summary", None)
         if callable(usage_fn):
             usage = usage_fn()
-            report = report.model_copy(
-                update={
+            report_updates.update(
+                {
                     "estimated_cost_usd": usage.estimated_cost_usd,
                     "input_tokens": usage.input_tokens,
                     "output_tokens": usage.output_tokens,
                     "thought_tokens": usage.thought_tokens,
                 }
             )
+        report = report.model_copy(update=report_updates)
         self._check_alive(job.id)
         completion_note = (
             f"Mit Teilergebnis abgeschlossen ({len(findings)}/{len(plan.subtopics)} Teilgebiete)."

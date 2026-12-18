@@ -599,6 +599,103 @@ class TestSourceScopeAndTaskForwarding:
         text_calls = [k for n, k in failing_brain.calls if n == "generate_text"]
         assert text_calls[-1]["task"] == "investigate"
 
+    def test_generate_structured_forwards_on_action_when_supported_and_skips_legacy(self) -> None:
+        reset_profile_registration_cache()
+        emitted: list[str] = []
+
+        class _ActionStructBrain(_ProfileAwareFakeBrain):
+            def generate_structured_with_details(
+                self,
+                prompt: str,
+                schema_cls: type[BaseModel],
+                *,
+                tier: BrainTier | str = BrainTier.FREE,
+                system_instruction: str = "",
+                task: str | None = None,
+                on_action: Any = None,
+                cancel_check: Any = None,
+            ) -> BrainStructuredResult[Any]:
+                if callable(on_action):
+                    on_action("Merge via test-model...")
+                return super().generate_structured_with_details(
+                    prompt,
+                    schema_cls,
+                    tier=tier,
+                    system_instruction=system_instruction,
+                    task=task,
+                    cancel_check=cancel_check,
+                )
+
+        gw = BrainResearchGateway(brain=_ActionStructBrain(), tier="paid", on_action=emitted.append)
+        parsed = gw.generate_structured("Prompt", "System", _SampleSchema, task="synthesize")
+        assert parsed.title == "Ok"
+        assert any("Merge via test-model..." in msg for msg in emitted)
+
+        old_brain = _OldSignatureBrain()
+        legacy_emitted: list[str] = []
+        legacy_gw = BrainResearchGateway(brain=old_brain, tier="free", on_action=legacy_emitted.append)
+        assert legacy_gw.generate_structured("Prompt", "System", _SampleSchema, task="plan").title == "Legacy"
+        assert all("on_action" not in k for _, k in old_brain.calls)
+
+    def test_orchestrator_measures_full_synthesis_duration_and_includes_synthesis_warnings(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        reset_profile_registration_cache()
+        db_file = tmp_path / "orch_duration.db"
+        repo = SqlResearchRepository(SqliteExecutor(str(db_file)))
+        repo.initialize_schema()
+
+        base_now = datetime.now(UTC)
+        clock = {"now": base_now}
+
+        class _FakeDatetime:
+            @classmethod
+            def now(cls, tz: Any = None) -> datetime:
+                return clock["now"] if tz is not None else clock["now"].replace(tzinfo=None)
+
+            @classmethod
+            def fromisoformat(cls, value: str) -> datetime:
+                return datetime.fromisoformat(value)
+
+        class _SlowSynthBrain(_ProfileAwareFakeBrain):
+            def generate_structured_with_details(
+                self,
+                prompt: str,
+                schema_cls: type[BaseModel],
+                *,
+                tier: BrainTier | str = BrainTier.FREE,
+                system_instruction: str = "",
+                task: str | None = None,
+                on_action: Any = None,
+                cancel_check: Any = None,
+            ) -> BrainStructuredResult[Any]:
+                _ = on_action
+                res = super().generate_structured_with_details(
+                    prompt,
+                    schema_cls,
+                    tier=tier,
+                    system_instruction=system_instruction,
+                    task=task,
+                    cancel_check=cancel_check,
+                )
+                if "body_markdown" in schema_cls.model_fields:
+                    clock["now"] = clock["now"] + timedelta(seconds=320)
+                    return res.model_copy(update={"warnings": ["Slot 1: Zeitlimit nach Slot 2 überschritten"]})
+                clock["now"] = clock["now"] + timedelta(seconds=10)
+                return res
+
+        monkeypatch.setattr("src.research.orchestrator.datetime", _FakeDatetime)
+        job = repo.create_job(ResearchRequest(topic="Test Dauer Synthese", depth=ResearchDepth.PAID))
+        gw = BrainResearchGateway(brain=_SlowSynthBrain())
+        report = ResearchOrchestrator(AppSettings(), repo, gw).execute_job(job.id, worker_id="w-dur")
+        repo.close()
+
+        assert report is not None
+        assert report.duration_seconds >= 320
+        assert "Slot 1: Zeitlimit nach Slot 2 überschritten" in report.content_markdown
+
 
 class TestLiveVersionStatusAndSidebarUI:
     def test_fetch_version_status_up_to_date_outdated_and_fallbacks(self) -> None:

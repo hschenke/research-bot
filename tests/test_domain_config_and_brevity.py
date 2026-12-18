@@ -334,3 +334,17 @@ def test_load_default_domain_config_invalidates_cache_when_yaml_changes(tmp_path
     cfg_after = load_default_domain_config(temp_yaml)
     assert cfg_after.get_depth_profile(ResearchDepth.FREE).label == "🆓 Free Reloaded"
 
+
+def test_updated_synthesis_limits_and_fact_enricher_url_markers() -> None:
+    from src.research.fact_enricher import _is_scrapeable_detail_url, _score_detail_url
+
+    cfg = load_default_domain_config()
+    assert cfg.limits.max_finding_chars_in_synthesis == 4500
+    assert "Grounding" in cfg.prompts.investigator_system_prompt
+    assert "Top-X" in cfg.prompts.gap_audit_user_prompt
+
+    assert _is_scrapeable_detail_url("https://vertexaisearch.cloud.google.com/grounding-api-redirect/xyz") is False
+    assert _is_scrapeable_detail_url("https://coolibri.de/restaurant/haki/") is True
+    coolibri_cite = SourceCitation(url="https://coolibri.de/restaurant/haki/", title="HAKI", snippet="4,7 Sterne")
+    assert _score_detail_url(coolibri_cite)[0] == 1
+

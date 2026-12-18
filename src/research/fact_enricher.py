@@ -24,6 +24,7 @@ _UNSCRAPEABLE_HOST_MARKERS: tuple[str, ...] = (
     "google.com",
     "google.de",
     "maps.app.goo.gl",
+    "vertexaisearch.cloud.google.com",
     "facebook.com",
     "instagram.com",
     "tiktok.com",
@@ -36,6 +37,9 @@ _SEARCH_LISTING_MARKERS: tuple[str, ...] = ("/search?", "find_desc=", "find_loc=
 _PREFERRED_DETAIL_MARKERS: tuple[str, ...] = (
     "restaurantguru",
     "speisekarte",
+    "speisekartenweb",
+    "coolibri.",
+    "11880.",
     "tripadvisor",
     "golocal",
     "lieferando",

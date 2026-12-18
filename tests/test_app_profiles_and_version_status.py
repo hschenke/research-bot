@@ -367,6 +367,8 @@ class TestResearchBotProfileAndRegistration:
         assert plan_task is not None
         assert plan_task.is_structured is True
         assert plan_task.paid_execution_mode == ExecutionMode.SINGLE
+        assert plan_task.thinking_level == "low"
+        assert plan_task.paid_thinking_level == "medium"
 
         search_task = RESEARCH_BOT_PROFILE.get_task("search")
         assert search_task is not None
@@ -374,22 +376,31 @@ class TestResearchBotProfileAndRegistration:
         assert search_task.search.max_search_tools == 3
         assert search_task.search.early_stop_min_hits == 4
         assert search_task.search.allow_trailing_tools is False
-        assert search_task.search.paid_search == PaidSearchMode.FREE_FIRST
+        assert search_task.search.paid_search == PaidSearchMode.ON
+        assert search_task.search.paid_max_search_tools == 4
+        assert search_task.search.paid_early_stop_min_hits == 0
 
         investigate_task = RESEARCH_BOT_PROFILE.get_task("investigate")
         assert investigate_task is not None
         assert investigate_task.paid_execution_mode == ExecutionMode.SINGLE
+        assert investigate_task.thinking_level == "medium"
+        assert investigate_task.paid_thinking_level == "high"
         assert investigate_task.search.enabled is True
         assert investigate_task.search.max_search_tools == 3
         assert investigate_task.search.early_stop_min_hits == 4
         assert investigate_task.search.scrape_mode == ScrapeMode.ON_DEMAND
-        assert investigate_task.search.max_pages_to_scrape == 2
-        assert investigate_task.search.paid_search == PaidSearchMode.FREE_FIRST
+        assert investigate_task.search.max_pages_to_scrape == 1
+        assert investigate_task.search.paid_search == PaidSearchMode.ON
+        assert investigate_task.search.paid_max_search_tools == 4
+        assert investigate_task.search.paid_early_stop_min_hits == 0
+        assert investigate_task.search.paid_scrape_mode == ScrapeMode.ALWAYS
+        assert investigate_task.search.paid_max_pages_to_scrape == 3
 
         synth_task = RESEARCH_BOT_PROFILE.get_task("synthesize")
         assert synth_task is not None
         assert synth_task.is_structured is True
         assert synth_task.paid_execution_mode == ExecutionMode.DUAL_MERGE
+        assert synth_task.paid_thinking_level == "high"
 
     def test_profile_registration_is_idempotent_and_handles_legacy_or_errors(self) -> None:
         reset_profile_registration_cache()

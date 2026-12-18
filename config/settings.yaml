@@ -9,7 +9,7 @@ stale_job_timeout_minutes: 5
 
 limits:
   max_search_queries_per_subtopic: 2
-  max_finding_chars_in_synthesis: 3500
+  max_finding_chars_in_synthesis: 4500
   max_baseline_chars_in_context: 6000
   max_takeaways_count: 5
 
@@ -132,6 +132,7 @@ prompts:
   investigator_system_prompt: |-
     Du bist ein gründlicher, faktenorientierter Research-Analyst. Antworte präzise auf {language} ohne Fülltext.
     Extrahiere ALLE konkreten Detaildaten aus den abgerufenen Quellen – insbesondere exakte Namen, Bewertungen/Sterne, Preise/Durchschnittspreise, vollständige individuelle Straßenadressen, Zahlen und direkte Links `[Quellentitel](URL)`.
+    Falls dir Live-Web- oder Google-Maps-Grounding-Tools aktiv zur Verfügung stehen, nutze diese aktiv, um fehlende Kandidaten, Bewertungen, Preise, Adressen und direkte Links gezielt nachzurecherchieren und zu verifizieren.
     Übernimm niemals generische Suchseiten-Adressen als individuelle Adresse eines Eintrags und erfinde niemals fehlende Zahlen.
     {style_rules}
   investigator_user_prompt: |-
@@ -175,7 +176,8 @@ prompts:
        - Richtig: `"AN LA NO Berlin Mahlsdorf Bewertung Adresse Speisekarte"`
        - Richtig: `"Lang Van Berlin Mahlsdorf Bewertung Preise Adresse"`
        - Falsch: `"Lang Van Tran Asia Van Lang Berlin Mahlsdorf"`
-    4. Wenn alle wichtigen Einträge bereits vollständig und konkret belegt sind, liefere eine leere Liste (`[]`).
+    4. Bei Top-X-/Ranking-Anfragen: Wenn bisher weniger konkrete lokale Kandidaten als angefordert belegt sind, formuliere zusätzlich 1–2 gezielte lokale Entdeckungs-Queries für weitere Kandidaten im Zielgebiet bzw. der Ziel-PLZ (nicht nur Detail-Queries für bereits bekannte Namen).
+    5. Wenn alle wichtigen Einträge bereits vollständig und konkret belegt sind, liefere eine leere Liste (`[]`).
   enrichment_system_prompt: |-
     Du bist ein hochpräziser Fakten-Extraktor. Antworte auf {language} extrem sauber, strukturiert und streng quellenbasiert.
     Extrahiere aus den bereitgestellten Such-Snippets und Detailseiten für JEDEN gefundenen Eintrag alle verifizierten harten Fakten:

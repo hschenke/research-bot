@@ -60,12 +60,39 @@ def build_research_bot_profile() -> Any | None:
         from ai_brain import (
             AppProfileSpec,
             ExecutionMode,
+            ModelPreference,
             PaidSearchMode,
             ScrapeMode,
+            SearchPolicySpec,
             build_task_preset,
         )
     except ImportError:
         return None
+
+    supports_paid_search_overrides = "paid_max_search_tools" in getattr(SearchPolicySpec, "model_fields", {})
+    search_policy: dict[str, Any] = {
+        "max_search_tools": 3,
+        "early_stop_min_hits": 4,
+        "allow_trailing_tools": False,
+        "paid_search": PaidSearchMode.ON,
+    }
+    investigate_policy: dict[str, Any] = {
+        "max_search_tools": 3,
+        "early_stop_min_hits": 4,
+        "scrape_mode": ScrapeMode.ON_DEMAND,
+        "max_pages_to_scrape": 1,
+        "paid_search": PaidSearchMode.ON,
+    }
+    if supports_paid_search_overrides:
+        search_policy.update({"paid_max_search_tools": 4, "paid_early_stop_min_hits": 0})
+        investigate_policy.update(
+            {
+                "paid_max_search_tools": 4,
+                "paid_early_stop_min_hits": 0,
+                "paid_scrape_mode": ScrapeMode.ALWAYS,
+                "paid_max_pages_to_scrape": 3,
+            }
+        )
 
     return AppProfileSpec(
         app_id="research-bot",
@@ -82,6 +109,9 @@ def build_research_bot_profile() -> Any | None:
                 task_id="plan",
                 label="Plan & Audit",
                 description="Topic decomposition, gap audit, and benchmark evaluation.",
+                model_preference=ModelPreference.BALANCED,
+                thinking_level="low",
+                paid_thinking_level="medium",
                 paid_execution_mode=ExecutionMode.SINGLE,
             ),
             build_task_preset(
@@ -89,26 +119,18 @@ def build_research_bot_profile() -> Any | None:
                 task_id="search",
                 label="Web Search",
                 description="Fast entity web search without LLM calls during fact enrichment.",
-                search={
-                    "max_search_tools": 3,
-                    "early_stop_min_hits": 4,
-                    "allow_trailing_tools": False,
-                    "paid_search": PaidSearchMode.FREE_FIRST,
-                },
+                search=search_policy,
             ),
             build_task_preset(
                 "grounded_ask",
                 task_id="investigate",
                 label="Investigate",
                 description="Web-grounded subtopic investigation and baseline analysis.",
+                model_preference=ModelPreference.BALANCED,
+                thinking_level="medium",
+                paid_thinking_level="high",
                 paid_execution_mode=ExecutionMode.SINGLE,
-                search={
-                    "max_search_tools": 3,
-                    "early_stop_min_hits": 4,
-                    "scrape_mode": ScrapeMode.ON_DEMAND,
-                    "max_pages_to_scrape": 2,
-                    "paid_search": PaidSearchMode.FREE_FIRST,
-                },
+                search=investigate_policy,
             ),
             build_task_preset(
                 "structured_quality",
@@ -116,6 +138,7 @@ def build_research_bot_profile() -> Any | None:
                 label="Synthesize",
                 description="Final structured report synthesis with dual-merge quality in Paid mode.",
                 paid_execution_mode=ExecutionMode.DUAL_MERGE,
+                paid_thinking_level="high",
             ),
         ],
     )
